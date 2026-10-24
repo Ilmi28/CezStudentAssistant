@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import pbLogo from "../../assets/pb-logo.png";
+import { getBrowserLanguage } from "../../i18n";
 
 export interface AuthLayoutProps {
   children: React.ReactNode;
@@ -10,12 +11,12 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ children }) => {
   const { i18n } = useTranslation();
 
   useEffect(() => {
-    const savedLang = localStorage.getItem("language") || "pl";
-    if (i18n.language !== savedLang) {
-      i18n.changeLanguage(savedLang);
+    const browserLang = getBrowserLanguage();
+    if (i18n.language !== browserLang) {
+      i18n.changeLanguage(browserLang);
     }
     document.documentElement.classList.remove("dark");
-  }, []);
+  }, [i18n]);
 
   return (
     <div className="flex-1 flex items-center justify-center p-6 sm:p-12 bg-background relative">

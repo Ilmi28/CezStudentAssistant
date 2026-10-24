@@ -5,6 +5,8 @@ import { AuthContext } from "../contexts/AuthContext";
 import { authService, cezService, userService, UnauthorizedError } from "../services";
 import { useUI } from "./useUI";
 
+let hasInitiatedAuthCheck = false;
+
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) {
@@ -17,30 +19,39 @@ export function useAuth() {
 
   const checkAuthStatus = async () => {
     try {
-      const storedUser = localStorage.getItem("username") || "Student";
-      ctx.setUsername(storedUser);
-      const [profile, cezStatus] = await Promise.all([
-        userService.getUserProfile().catch(() => null),
-        cezService.getCezStatus().catch(() => null),
-      ]);
-      if (profile) {
-        if (profile.userName) {
-          ctx.setUsername(profile.userName);
-          localStorage.setItem("username", profile.userName);
-        }
+      const profile = await userService.getUserProfile();
+      if (profile && profile.userName) {
+        ctx.setUsername(profile.userName);
+        localStorage.setItem("username", profile.userName);
         ctx.setFullName(profile.fullName || null);
-      }
-      if (cezStatus) {
-        ctx.setIsCezConnected(cezStatus.isConnected);
-        ctx.setLastCezSync(cezStatus.lastSyncAt ?? null);
-      }
-    } catch (err: any) {
-      if (err instanceof UnauthorizedError) {
+
+        try {
+          const cezStatus = await cezService.getCezStatus();
+          ctx.setIsCezConnected(cezStatus.isConnected);
+          ctx.setLastCezSync(cezStatus.lastSyncAt ?? null);
+        } catch (cezErr) {
+          console.debug("[useAuth] CEZ status check failed:", cezErr);
+        }
+      } else {
         ctx.setUsername(null);
         ctx.setFullName(null);
         ctx.setIsCezConnected(false);
         ctx.setLastCezSync(null);
+        localStorage.removeItem("username");
+        localStorage.removeItem("language");
+      }
+    } catch (err: unknown) {
+      ctx.setUsername(null);
+      ctx.setFullName(null);
+      ctx.setIsCezConnected(false);
+      ctx.setLastCezSync(null);
+      localStorage.removeItem("username");
+      localStorage.removeItem("language");
+
+      if (err instanceof UnauthorizedError) {
+        console.debug("[useAuth] Startup auth check: user is not authenticated.");
       } else {
+        console.warn("[useAuth] Startup auth check failed:", err);
         setError(t("common.errorConnection"));
       }
     } finally {
@@ -49,15 +60,22 @@ export function useAuth() {
   };
 
   useEffect(() => {
-    checkAuthStatus();
+    if (!hasInitiatedAuthCheck) {
+      hasInitiatedAuthCheck = true;
+      checkAuthStatus();
+    }
   }, []);
 
   const handleLoginSuccess = async (user: string) => {
     localStorage.setItem("username", user);
     ctx.setUsername(user);
-    const profile = await userService.getUserProfile().catch(() => null);
-    if (profile?.fullName) {
-      ctx.setFullName(profile.fullName);
+    try {
+      const profile = await userService.getUserProfile();
+      if (profile?.fullName) {
+        ctx.setFullName(profile.fullName);
+      }
+    } catch (profileErr) {
+      console.debug("[useAuth] Failed to fetch full profile after login:", profileErr);
     }
     navigate("/home");
   };
@@ -69,6 +87,7 @@ export function useAuth() {
       console.debug("[useAuth] Logout server call failed, proceeding with local cleanup:", logoutErr);
     }
     localStorage.removeItem("username");
+    localStorage.removeItem("language");
     ctx.setUsername(null);
     ctx.setFullName(null);
     ctx.setIsCezConnected(false);

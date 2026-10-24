@@ -15,10 +15,12 @@ export default function Card({
   borderLeftPrimary = false,
   hoverEffect = false,
 }: CardProps) {
+  const paddingClass = className.includes("p-") ? "" : "p-4.5";
+
   return (
     <div
       onClick={onClick}
-      className={`bg-card rounded-xl border border-border p-4.5 shadow-sm flex flex-col justify-between select-none ${
+      className={`bg-card rounded-xl border border-border ${paddingClass} shadow-sm flex flex-col justify-between select-none ${
         borderLeftPrimary ? "border-l-4 border-l-primary" : ""
       } ${
         hoverEffect ? "group card-app-spring cursor-pointer" : ""

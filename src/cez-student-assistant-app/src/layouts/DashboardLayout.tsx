@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth, useUI, useCourse, useQuiz } from "../hooks";
 import { Topbar, CezModal } from "../components";
@@ -10,6 +10,9 @@ export default function DashboardLayout() {
   const { refreshCourses } = useCourse();
   const { refreshQuizzes } = useQuiz();
   const { t } = useTranslation();
+  const { pathname } = useLocation();
+
+  const isChatThread = pathname.startsWith("/chats/") && pathname !== "/chats";
 
   const handleRefreshLists = async () => {
     setLoading(true);
@@ -22,7 +25,7 @@ export default function DashboardLayout() {
       } catch (cezErr) {
         console.debug("[DashboardLayout] CEZ status fallback on refresh:", cezErr);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
         return;
@@ -42,12 +45,19 @@ export default function DashboardLayout() {
         fullName={fullName}
         onLogout={handleLogout}
       />
-      <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 pb-6 sm:pb-8 flex flex-col">
-        <div className="flex-1 w-full flex flex-col">
+      <main
+        className={
+          isChatThread
+            ? "flex-1 min-h-0 w-full max-w-7xl mx-auto p-3 pb-3 sm:p-4 md:p-6 sm:pb-4 md:pb-6 flex flex-col overflow-hidden"
+            : "flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 pb-6 sm:pb-8 flex flex-col"
+        }
+      >
+        <div className="flex-1 min-h-0 w-full flex flex-col">
           <Outlet />
         </div>
-        {/* Compact bottom breathing room */}
-        <div className="h-6 sm:h-8 shrink-0 w-full pointer-events-none" aria-hidden="true" />
+        {!isChatThread && (
+          <div className="h-6 sm:h-8 shrink-0 w-full pointer-events-none" aria-hidden="true" />
+        )}
       </main>
       <CezModal
         isOpen={showCezModal}

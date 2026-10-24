@@ -113,13 +113,21 @@ public class GeminiAIClient(
             return 0;
         }
 
-        var content = new Content
+        try
         {
-            Parts = [new Part { Text = text }]
-        };
+            var content = new Content
+            {
+                Parts = [new Part { Text = text }]
+            };
 
-        var response = await client.Models.CountTokensAsync(_model, content);
-        return response.TotalTokens ?? 0;
+            var response = await client.Models.CountTokensAsync(_model, content);
+            return response.TotalTokens ?? 0;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[GEMINI] Failed to estimate token usage via API. Using fallback estimation.");
+            return (int)Math.Ceiling(text.Length / 4.0);
+        }
     }
 
     public async IAsyncEnumerable<string> StreamChatResponseAsync(
@@ -149,9 +157,22 @@ public class GeminiAIClient(
 
         if (files != null)
         {
-            foreach (var file in files)
+            var tasks = files.Select(async f =>
             {
-                var processed = await fileContentProcessor.ProcessFileAsync(file);
+                try
+                {
+                    return await fileContentProcessor.ProcessFileAsync(f, ct);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "[GEMINI] Failed to process file content.");
+                    return null;
+                }
+            });
+
+            var processedFiles = await Task.WhenAll(tasks);
+            foreach (var processed in processedFiles)
+            {
                 if (processed != null)
                 {
                     if (processed.IsTextFormat && processed.Text != null)
@@ -198,6 +219,10 @@ public class GeminiAIClient(
                 var stream = client.Models.GenerateContentStreamAsync(_model, contents, config);
                 enumerator = stream.GetAsyncEnumerator(ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                yield break;
+            }
             catch (ClientError ex) when (!hasYielded && attempts < _maxAttempts)
             {
                 if (ex.StatusCode != 429 && ex.StatusCode != 500 && ex.StatusCode != 503 && ex.StatusCode != 504)
@@ -237,7 +262,11 @@ public class GeminiAIClient(
                     {
                         hasNext = await enumerator.MoveNextAsync();
                     }
-                    catch (ClientError ex) when (!hasYielded && attempts < _maxAttempts)
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                yield break;
+            }
+            catch (ClientError ex) when (!hasYielded && attempts < _maxAttempts)
                     {
                         if (ex.StatusCode != 429 && ex.StatusCode != 500 && ex.StatusCode != 503 && ex.StatusCode != 504)
                         {
@@ -308,9 +337,13 @@ public class GeminiAIClient(
 
     public async Task<string> GenerateChatTitleAsync(string userMessage, string assistantResponse, CancellationToken ct = default)
     {
-        var prompt = string.Format(ChatPrompts.GenerateTitlePrompt, userMessage, assistantResponse);
         try
         {
+            var truncatedResponse = assistantResponse.Length > 500 ? assistantResponse[..500] : assistantResponse;
+            var prompt = ChatPrompts.GenerateTitlePrompt
+                .Replace("{0}", userMessage)
+                .Replace("{1}", truncatedResponse);
+
             var content = Part.FromText(prompt);
             var response = await client.Models.GenerateContentAsync(_model, new Content { Parts = [content] });
             var rawTitle = response.Text?.Trim();

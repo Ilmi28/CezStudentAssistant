@@ -58,11 +58,11 @@ export default function ChatThreadDetailsPage() {
       setThread(data);
     } catch (err: unknown) {
       console.warn("[ChatThreadDetailsPage] Failed to fetch thread:", err);
-      setErrorMsg("Nie udało się pobrać szczegółów wątku czatu.");
+      setErrorMsg(t("chat.fetchThreadDetailsError", "Nie udało się pobrać szczegółów wątku czatu."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const initNewThread = useCallback(async () => {
     setLoading(true);
@@ -82,7 +82,7 @@ export default function ChatThreadDetailsPage() {
       }
 
       if (!targetCourseId) {
-        setErrorMsg("Brak dostępnych przedmiotów do utworzenia czatu.");
+        setErrorMsg(t("chat.noCoursesForChat", "Brak dostępnych przedmiotów do utworzenia czatu."));
         return;
       }
 
@@ -94,11 +94,11 @@ export default function ChatThreadDetailsPage() {
       navigate(`/chats/${created.id}`, { replace: true, state: location.state });
     } catch (err: unknown) {
       console.warn("[ChatThreadDetailsPage] Failed to initialize new thread:", err);
-      setErrorMsg("Nie udało się utworzyć nowego czatu.");
+      setErrorMsg(t("chat.createThreadError", "Nie udało się utworzyć nowego czatu."));
     } finally {
       setLoading(false);
     }
-  }, [courseIdParam, courses, location.state, navigate]);
+  }, [courseIdParam, courses, location.state, navigate, t]);
 
   useEffect(() => {
     if (!id) return;
@@ -182,11 +182,11 @@ export default function ChatThreadDetailsPage() {
       setThread(refreshedThread);
     } catch (err: unknown) {
       console.warn("[ChatThreadDetailsPage] Error during streaming:", err);
-      setErrorMsg("Błąd podczas przesyłania odpowiedzi AI.");
+      setErrorMsg(t("chat.streamChatMessageError", "Błąd podczas przesyłania odpowiedzi AI."));
       setMessages((prev) =>
         prev.map((msg) =>
           msg.id === assistantMsgId && !msg.content
-            ? { ...msg, content: "Wystąpił błąd podczas uzyskiwania odpowiedzi od AI. Spróbuj ponownie." }
+            ? { ...msg, content: t("chat.streamErrorMessage", "Wystąpił błąd podczas uzyskiwania odpowiedzi od AI. Spróbuj ponownie.") }
             : msg
         )
       );
@@ -215,8 +215,8 @@ export default function ChatThreadDetailsPage() {
   }
 
   return (
-    <div className="w-full flex-1 min-h-0 flex flex-col gap-3.5 animate-in fade-in duration-300">
-      <div className="sticky top-[57px] sm:top-[61px] md:top-[73px] z-30 bg-background/95 backdrop-blur-md -mx-4 px-4 sm:-mx-6 sm:px-6 py-2.5 sm:py-3 mb-1 border-b border-border/50 transition-all flex items-center justify-between gap-3 shrink-0">
+    <div className="w-full flex-1 min-h-0 flex flex-col gap-2.5 sm:gap-3.5 animate-in fade-in duration-300">
+      <div className="bg-background/95 backdrop-blur-md -mx-3 px-3 sm:mx-0 sm:px-0 py-2 sm:py-2.5 border-b border-border/50 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <SecondaryButton
             type="button"
@@ -232,7 +232,7 @@ export default function ChatThreadDetailsPage() {
               </Badge>
             )}
             <h1 className="text-base sm:text-xl font-bold text-foreground truncate leading-tight">
-              {thread.title || "Nowy wątek czatu"}
+              {thread.title || t("chat.newThreadTitle", "Nowy wątek czatu")}
             </h1>
           </div>
         </div>
@@ -266,9 +266,9 @@ export default function ChatThreadDetailsPage() {
         isOpen={isDeleteModalOpen}
         onClose={() => setIsDeleteModalOpen(false)}
         onConfirm={handleDeleteConfirm}
-        title="Usuń wątek czatu"
-        message="Czy na pewno chcesz usunąć ten wątek czatu wraz ze wszystkimi wiadomościami?"
-        confirmBtnText="Usuń wątek"
+        title={t("chat.deleteThreadTitle", "Usuń wątek czatu")}
+        message={t("chat.deleteThreadMessage", "Czy na pewno chcesz usunąć ten wątek czatu wraz ze wszystkimi wiadomościami?")}
+        confirmBtnText={t("chat.deleteThreadAction", "Usuń wątek")}
         isDestructive
       />
     </div>

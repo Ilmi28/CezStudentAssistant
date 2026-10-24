@@ -83,6 +83,7 @@ public static class ChatEndpoints
 
             httpContext.Response.ContentType = "text/event-stream";
             httpContext.Response.Headers.CacheControl = "no-cache";
+            await httpContext.Response.Body.FlushAsync(ct);
 
             await foreach (var chunk in handler.ExecuteStreamAsync(command, ct))
             {

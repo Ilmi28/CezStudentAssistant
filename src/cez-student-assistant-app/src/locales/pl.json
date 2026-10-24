@@ -535,7 +535,16 @@
         "selectCourseError": "Wybierz przedmiot, dla którego chcesz utworzyć czat.",
         "createThreadError": "Nie udało się utworzyć nowego wątku czatu.",
         "deleteThreadError": "Nie udało się usunąć wątku czatu.",
-        "updateResourcesError": "Nie udało się zaktualizować materiałów wątku."
+        "updateResourcesError": "Nie udało się zaktualizować materiałów wątku.",
+        "newThreadTitle": "Nowy wątek czatu",
+        "deleteThreadTitle": "Usuń wątek czatu",
+        "deleteThreadMessage": "Czy na pewno chcesz usunąć ten wątek czatu wraz ze wszystkimi wiadomościami?",
+        "aiMaterials": "Materiały AI",
+        "startDiscussion": "Rozpocznij dyskusję wpisując wiadomość poniżej.",
+        "noCoursesForChat": "Brak dostępnych przedmiotów do utworzenia czatu.",
+        "fetchThreadDetailsError": "Nie udało się pobrać szczegółów wątku czatu.",
+        "streamChatMessageError": "Błąd podczas przesyłania odpowiedzi AI.",
+        "streamErrorMessage": "Wystąpił błąd podczas uzyskiwania odpowiedzi od AI. Spróbuj ponownie."
     }
 }
 

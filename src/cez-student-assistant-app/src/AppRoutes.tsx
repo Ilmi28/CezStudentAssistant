@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth, useCourse, useUI } from "./hooks";
+import { AppSplashLoader } from "./components";
 
 import DashboardLayout from "./layouts/DashboardLayout";
 import LoginPage from "./pages/LoginPage";
@@ -19,9 +20,13 @@ import FlashcardStudyPage from "./pages/FlashcardStudyPage";
 import ChatThreadDetailsPage from "./pages/ChatThreadDetailsPage";
 
 export default function AppRoutes() {
-  const { isAuthenticated, isCezConnected, lastCezSync, handleLoginSuccess } = useAuth();
+  const { isAuthenticated, isAuthChecking, isCezConnected, lastCezSync, handleLoginSuccess } = useAuth();
   const { courses, handleSyncCourses, createCourse } = useCourse();
   const { syncing, setError } = useUI();
+
+  if (isAuthChecking) {
+    return <AppSplashLoader />;
+  }
 
   return (
     <Routes>

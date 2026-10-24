@@ -533,7 +533,16 @@
         "selectCourseError": "Select a course to create a chat for.",
         "createThreadError": "Failed to create a new chat thread.",
         "deleteThreadError": "Failed to delete chat thread.",
-        "updateResourcesError": "Failed to update thread resources."
+        "updateResourcesError": "Failed to update thread resources.",
+        "newThreadTitle": "New chat thread",
+        "deleteThreadTitle": "Delete chat thread",
+        "deleteThreadMessage": "Are you sure you want to delete this chat thread along with all messages?",
+        "aiMaterials": "AI Materials",
+        "startDiscussion": "Start discussion by typing a message below.",
+        "noCoursesForChat": "No courses available to create a chat.",
+        "fetchThreadDetailsError": "Failed to load chat thread details.",
+        "streamChatMessageError": "Error transmitting AI response.",
+        "streamErrorMessage": "An error occurred while getting a response from AI. Please try again."
     }
 }
 

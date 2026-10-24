@@ -48,14 +48,14 @@ const ChatInputForm = React.memo(function ChatInputForm({
   };
 
   return (
-    <div className="shrink-0 sticky bottom-0 bg-card border-t border-border p-3 md:p-4">
+    <div className="shrink-0 bg-card border-t border-border p-3 md:p-4">
       <form onSubmit={handleSend} className="flex items-center gap-2.5">
         {hasResources && (
           <SecondaryButton
             type="button"
             onClick={onOpenModal}
-            aria-label="Materiały AI"
-            title="Materiały AI"
+            aria-label={t("chat.aiMaterials", "Materiały AI")}
+            title={t("chat.aiMaterials", "Materiały AI")}
             icon={<Paperclip size={18} />}
             className="w-10 h-10 p-0 flex items-center justify-center shrink-0"
           />
@@ -103,6 +103,7 @@ export const CourseChatWindow: React.FC<CourseChatWindowProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const isUserScrolledUpRef = useRef<boolean>(false);
+  const isInitialRef = useRef<boolean>(true);
 
   const handleScroll = () => {
     if (!chatContainerRef.current) return;
@@ -111,15 +112,25 @@ export const CourseChatWindow: React.FC<CourseChatWindowProps> = ({
     isUserScrolledUpRef.current = !isAtBottom;
   };
 
-  const scrollToBottom = () => {
-    if (!isUserScrolledUpRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  const scrollToBottom = React.useCallback((behavior: ScrollBehavior = "smooth") => {
+    if (!isUserScrolledUpRef.current && chatContainerRef.current) {
+      chatContainerRef.current.scrollTo({
+        top: chatContainerRef.current.scrollHeight,
+        behavior,
+      });
     }
-  };
+  }, []);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, streaming]);
+    if (messages.length > 0) {
+      if (isInitialRef.current) {
+        isInitialRef.current = false;
+        scrollToBottom("auto");
+      } else {
+        scrollToBottom("smooth");
+      }
+    }
+  }, [messages, streaming, scrollToBottom]);
 
   useEffect(() => {
     if (!streaming) {
@@ -169,7 +180,7 @@ export const CourseChatWindow: React.FC<CourseChatWindowProps> = ({
   const attachedResourceIds = activeThread.attachedResourceIds || [];
 
   return (
-    <Card className="flex flex-col flex-1 h-full border-y sm:border border-border bg-card overflow-hidden -mx-4 sm:mx-0 rounded-none sm:rounded-2xl">
+    <Card className="flex flex-col flex-1 min-h-0 h-full border-y sm:border border-border bg-card overflow-hidden -mx-3 sm:mx-0 rounded-none sm:rounded-2xl p-0 select-auto">
       {error && (
         <div className="p-3 shrink-0">
           <Alert variant="error" message={error} />
@@ -179,7 +190,7 @@ export const CourseChatWindow: React.FC<CourseChatWindowProps> = ({
       <div
         ref={chatContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 space-y-3 sm:space-y-4"
+        className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 md:p-6 space-y-3 sm:space-y-4"
       >
         {loadingMessages ? (
           <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
@@ -187,7 +198,7 @@ export const CourseChatWindow: React.FC<CourseChatWindowProps> = ({
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-            <p className="text-xs">Rozpocznij dyskusję wpisując wiadomość poniżej.</p>
+            <p className="text-xs">{t("chat.startDiscussion", "Rozpocznij dyskusję wpisując wiadomość poniżej.")}</p>
           </div>
         ) : (
           messages.map((msg) => <ChatMessageBubble key={msg.id} message={msg} />)

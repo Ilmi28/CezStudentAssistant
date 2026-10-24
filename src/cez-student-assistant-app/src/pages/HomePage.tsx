@@ -74,7 +74,7 @@ export default function HomePage() {
                 {t("home.stats.flashcards")}
               </Text>
               <Text size="lg" variant="default" className="font-bold block truncate leading-tight sm:text-xl">
-                {loadingStats ? "..." : (stats?.flashcardCount ?? 0)}
+                {loadingStats ? "..." : (stats?.flashcardDeckCount ?? 0)}
               </Text>
             </div>
           </Flex>

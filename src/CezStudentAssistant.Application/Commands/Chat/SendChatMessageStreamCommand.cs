@@ -77,16 +77,29 @@ public class SendChatMessageStreamCommandHandler(
                 var containerName = configuration["BlobContainerSettings:CourseFilesContainer"]
                     ?? throw new InvalidOperationException(ChatConsts.CourseFilesContainerMissing);
 
-                foreach (var resource in thread.AttachedResources)
+                var downloadTasks = thread.AttachedResources.Select(async resource =>
                 {
-                    var stream = await fileService.DownloadAsync($"{thread.CourseId}/{resource.Name}", containerName, ct);
-                    if (stream != null)
+                    try
+                    {
+                        var stream = await fileService.DownloadAsync($"{thread.CourseId}/{resource.Name}", containerName, ct);
+                        return (Stream: stream, MimeType: (string?)resource.MimeType);
+                    }
+                    catch (Exception)
+                    {
+                        return (Stream: (Stream?)null, MimeType: (string?)null);
+                    }
+                });
+
+                var downloaded = await Task.WhenAll(downloadTasks);
+                foreach (var (stream, mimeType) in downloaded)
+                {
+                    if (stream != null && mimeType != null)
                     {
                         streamsToDispose.Add(stream);
                         aiFiles.Add(new AIFile
                         {
                             Stream = stream,
-                            MimeType = resource.MimeType
+                            MimeType = mimeType
                         });
                     }
                 }
@@ -140,10 +153,16 @@ public class SendChatMessageStreamCommandHandler(
 
                 if (isFirstMessage)
                 {
-                    var aiTitle = await aiClient.GenerateChatTitleAsync(command.UserMessage, fullResponseText, ct);
-                    if (!string.IsNullOrWhiteSpace(aiTitle))
+                    try
                     {
-                        thread.Title = aiTitle;
+                        var aiTitle = await aiClient.GenerateChatTitleAsync(command.UserMessage, fullResponseText, ct);
+                        if (!string.IsNullOrWhiteSpace(aiTitle))
+                        {
+                            thread.Title = aiTitle;
+                        }
+                    }
+                    catch (Exception)
+                    {
                     }
                 }
 
