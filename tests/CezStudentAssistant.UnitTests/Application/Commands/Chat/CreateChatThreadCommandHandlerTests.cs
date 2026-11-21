@@ -4,6 +4,8 @@ using CezStudentAssistant.Application.Interfaces.Persistence;
 using CezStudentAssistant.Domain.Entities;
 using CezStudentAssistant.Domain.Interfaces.Repositories;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using MockQueryable.NSubstitute;
 using NSubstitute;
 using NUnit.Framework;
@@ -20,6 +22,8 @@ public class CreateChatThreadCommandHandlerTests
     private ICourseRepository _courseRepository = null!;
     private IChatThreadRepository _chatThreadRepository = null!;
     private ICezResourceRepository _resourceRepository = null!;
+    private IServiceScopeFactory _serviceScopeFactory = null!;
+    private IConfiguration _configuration = null!;
     private CreateChatThreadCommandHandler _sut = null!;
 
     [SetUp]
@@ -29,6 +33,8 @@ public class CreateChatThreadCommandHandlerTests
         _courseRepository = Substitute.For<ICourseRepository>();
         _chatThreadRepository = Substitute.For<IChatThreadRepository>();
         _resourceRepository = Substitute.For<ICezResourceRepository>();
+        _serviceScopeFactory = Substitute.For<IServiceScopeFactory>();
+        _configuration = Substitute.For<IConfiguration>();
 
         var emptyResources = new List<Resource>().BuildMockDbSet();
         _resourceRepository.Find(Arg.Any<Expression<Func<Resource, bool>>>()).Returns(emptyResources);
@@ -39,7 +45,7 @@ public class CreateChatThreadCommandHandlerTests
         _unitOfWork.Repository<ICourseRepository>().Returns(_courseRepository);
         _unitOfWork.Repository<IChatThreadRepository>().Returns(_chatThreadRepository);
         _unitOfWork.Repository<ICezResourceRepository>().Returns(_resourceRepository);
-        _sut = new CreateChatThreadCommandHandler(_unitOfWork);
+        _sut = new CreateChatThreadCommandHandler(_unitOfWork, _serviceScopeFactory, _configuration);
     }
 
     [TearDown]

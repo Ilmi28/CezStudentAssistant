@@ -3,10 +3,12 @@ using CezStudentAssistant.Application.Dtos.Chat;
 using CezStudentAssistant.Application.Exceptions;
 using CezStudentAssistant.Application.Interfaces.CQRS;
 using CezStudentAssistant.Application.Interfaces.Persistence;
+using CezStudentAssistant.Application.Interfaces.Services;
 using CezStudentAssistant.Domain.Entities;
 using CezStudentAssistant.Domain.Interfaces.Repositories;
-
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CezStudentAssistant.Application.Commands.Chat;
 
@@ -17,7 +19,10 @@ public sealed class CreateChatThreadCommand : ICommand<ChatThreadDto>, IUserRequ
     public List<Guid>? AttachedResourceIds { get; set; }
 }
 
-public class CreateChatThreadCommandHandler(IUnitOfWork unitOfWork)
+public class CreateChatThreadCommandHandler(
+    IUnitOfWork unitOfWork,
+    IServiceScopeFactory serviceScopeFactory,
+    IConfiguration configuration)
     : BaseCommandHandler<CreateChatThreadCommand, ChatThreadDto>
 {
     protected override string SuccessMessage => ChatConsts.ThreadCreatedSuccess;
@@ -55,6 +60,8 @@ public class CreateChatThreadCommandHandler(IUnitOfWork unitOfWork)
                 }
                 await unitOfWork.SaveChangesAsync(ct);
             }
+
+            TriggerPreWarming(existingEmptyThread.AttachedResources);
 
             return new ChatThreadDto
             {
@@ -102,6 +109,8 @@ public class CreateChatThreadCommandHandler(IUnitOfWork unitOfWork)
         await threadRepo.AddAsync(thread, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
+        TriggerPreWarming(thread.AttachedResources);
+
         return new ChatThreadDto
         {
             Id = thread.Id,
@@ -114,5 +123,27 @@ public class CreateChatThreadCommandHandler(IUnitOfWork unitOfWork)
             LastMessageSnippet = null,
             AttachedResourceIds = thread.AttachedResources.Select(r => r.Id).ToList()
         };
+    }
+
+    private void TriggerPreWarming(IEnumerable<Resource> resources)
+    {
+        var resourcesList = resources.ToList();
+        if (resourcesList.Count == 0) return;
+
+        var containerName = configuration["BlobContainerSettings:CourseFilesContainer"];
+        if (string.IsNullOrWhiteSpace(containerName)) return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = serviceScopeFactory.CreateScope();
+                var cacheService = scope.ServiceProvider.GetRequiredService<IResourceContentCacheService>();
+                await cacheService.PreWarmResourcesContentAsync(resourcesList, containerName);
+            }
+            catch
+            {
+            }
+        });
     }
 }

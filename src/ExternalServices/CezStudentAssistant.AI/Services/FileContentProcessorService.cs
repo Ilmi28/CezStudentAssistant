@@ -27,6 +27,11 @@ public class FileContentProcessorService : IFileContentProcessorService
 
     public async Task<ProcessedFileContent?> ProcessFileAsync(AIFile file, CancellationToken cancellationToken = default)
     {
+        if (file.ProcessedContent != null)
+        {
+            return file.ProcessedContent;
+        }
+
         if (file.Stream == null) return null;
 
         if (file.Stream.CanSeek) file.Stream.Position = 0;

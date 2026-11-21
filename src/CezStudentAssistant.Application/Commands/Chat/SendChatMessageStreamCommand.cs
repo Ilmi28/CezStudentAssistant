@@ -25,7 +25,7 @@ public sealed class SendChatMessageStreamCommand : IUserRequest
 public class SendChatMessageStreamCommandHandler(
     IUnitOfWork unitOfWork,
     IAIClient aiClient,
-    IFileService fileService,
+    IResourceContentCacheService resourceContentCacheService,
     IConfiguration configuration)
 {
     public async IAsyncEnumerable<string> ExecuteStreamAsync(
@@ -50,12 +50,6 @@ public class SendChatMessageStreamCommandHandler(
             .ToListAsync(ct);
 
         var isFirstMessage = history.Count == 0;
-        if (isFirstMessage && (thread.Title == "Nowy czat" || thread.Title == "Nowy wątek czatu" || string.IsNullOrWhiteSpace(thread.Title)))
-        {
-            var cleanPrompt = command.UserMessage.Trim();
-            thread.Title = cleanPrompt.Length > 35 ? cleanPrompt[..35] + "..." : cleanPrompt;
-            await threadRepo.UpdateAsync(thread, ct);
-        }
 
         var userMsg = new ChatMessage
         {
@@ -68,46 +62,26 @@ public class SendChatMessageStreamCommandHandler(
         await unitOfWork.SaveChangesAsync(ct);
 
         var aiFiles = new List<AIFile>();
-        var streamsToDispose = new List<Stream>();
 
-        try
+        if (thread.AttachedResources.Count > 0)
         {
-            if (thread.AttachedResources.Count > 0)
+            var containerName = configuration["BlobContainerSettings:CourseFilesContainer"]
+                ?? throw new InvalidOperationException(ChatConsts.CourseFilesContainerMissing);
+
+            var processedList = await resourceContentCacheService.GetOrProcessResourcesContentAsync(thread.AttachedResources, containerName, ct);
+            foreach (var processed in processedList)
             {
-                var containerName = configuration["BlobContainerSettings:CourseFilesContainer"]
-                    ?? throw new InvalidOperationException(ChatConsts.CourseFilesContainerMissing);
-
-                var downloadTasks = thread.AttachedResources.Select(async resource =>
+                aiFiles.Add(new AIFile
                 {
-                    try
-                    {
-                        var stream = await fileService.DownloadAsync($"{thread.CourseId}/{resource.Name}", containerName, ct);
-                        return (Stream: stream, MimeType: (string?)resource.MimeType);
-                    }
-                    catch (Exception)
-                    {
-                        return (Stream: (Stream?)null, MimeType: (string?)null);
-                    }
+                    MimeType = processed.MimeType,
+                    ProcessedContent = processed
                 });
-
-                var downloaded = await Task.WhenAll(downloadTasks);
-                foreach (var (stream, mimeType) in downloaded)
-                {
-                    if (stream != null && mimeType != null)
-                    {
-                        streamsToDispose.Add(stream);
-                        aiFiles.Add(new AIFile
-                        {
-                            Stream = stream,
-                            MimeType = mimeType
-                        });
-                    }
-                }
             }
+        }
 
-            var fullResponseBuilder = new StringBuilder();
+        var fullResponseBuilder = new StringBuilder();
 
-            await foreach (var chunk in aiClient.StreamChatResponseAsync(history, command.UserMessage, aiFiles, thread.Course?.Name, ct))
+        await foreach (var chunk in aiClient.StreamChatResponseAsync(history, command.UserMessage, aiFiles, thread.Course?.Name, ct))
             {
                 fullResponseBuilder.Append(chunk);
                 yield return chunk;
@@ -156,13 +130,11 @@ public class SendChatMessageStreamCommandHandler(
                     try
                     {
                         var aiTitle = await aiClient.GenerateChatTitleAsync(command.UserMessage, fullResponseText, ct);
-                        if (!string.IsNullOrWhiteSpace(aiTitle))
-                        {
-                            thread.Title = aiTitle;
-                        }
+                        thread.Title = !string.IsNullOrWhiteSpace(aiTitle) ? aiTitle : GetFallbackTitle(command.UserMessage);
                     }
                     catch (Exception)
                     {
+                        thread.Title = GetFallbackTitle(command.UserMessage);
                     }
                 }
 
@@ -171,12 +143,10 @@ public class SendChatMessageStreamCommandHandler(
                 await unitOfWork.SaveChangesAsync(ct);
             }
         }
-        finally
-        {
-            foreach (var stream in streamsToDispose)
-            {
-                await stream.DisposeAsync();
-            }
-        }
+
+    private static string GetFallbackTitle(string prompt)
+    {
+        var clean = prompt.Trim();
+        return clean.Length > 35 ? clean[..35] + "..." : clean;
     }
 }

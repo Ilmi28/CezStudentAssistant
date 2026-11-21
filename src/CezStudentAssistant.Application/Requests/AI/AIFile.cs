@@ -1,7 +1,10 @@
+using CezStudentAssistant.Application.Dtos.AI;
+
 namespace CezStudentAssistant.Application.Requests.AI;
 
 public class AIFile
 {
-    public required Stream Stream { get; set; }
+    public Stream? Stream { get; set; }
     public required string MimeType { get; set; }
+    public ProcessedFileContent? ProcessedContent { get; set; }
 }
