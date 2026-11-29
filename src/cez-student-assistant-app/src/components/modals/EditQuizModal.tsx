@@ -66,6 +66,9 @@ export default function EditQuizModal({
   const [hardCount, setHardCount] = useState<number>(
     initialHardCount ?? Math.min(1, hardInPool)
   );
+  const [questionCountPerAttempt, setQuestionCountPerAttempt] = useState<number | null>(
+    initialQuestionCountPerAttempt ?? null
+  );
 
   const [modalError, setModalError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -77,6 +80,7 @@ export default function EditQuizModal({
       setEasyCount(initialEasyCount ?? Math.min(2, easyInPool));
       setMediumCount(initialMediumCount ?? Math.min(2, mediumInPool));
       setHardCount(initialHardCount ?? Math.min(1, hardInPool));
+      setQuestionCountPerAttempt(initialQuestionCountPerAttempt ?? null);
       setModalError(null);
     }
   }, [
@@ -93,6 +97,10 @@ export default function EditQuizModal({
   ]);
 
   const totalSelected = easyCount + mediumCount + hardCount;
+  const activeAttemptCount =
+    questionCountPerAttempt != null
+      ? Math.min(questionCountPerAttempt, Math.max(1, totalSelected))
+      : Math.max(1, totalSelected);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,7 +124,7 @@ export default function EditQuizModal({
       await onSubmit(
         name.trim(),
         limit,
-        totalSelected,
+        activeAttemptCount,
         easyCount,
         mediumCount,
         hardCount
@@ -182,6 +190,31 @@ export default function EditQuizModal({
             onChange={(e) => {
               const val = Number(e.target.value);
               setTimeLimitMinutes(val === 0 ? "" : val);
+              if (modalError) setModalError(null);
+            }}
+            className="w-full h-2 bg-secondary rounded-lg appearance-none cursor-pointer accent-primary"
+          />
+        </div>
+
+        <div className="space-y-2.5 pt-2 border-t border-border/60">
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span className="text-foreground font-medium">
+              {t("quizDetails.stats.questions", "W podejściu")}
+            </span>
+            <span className="text-foreground font-bold text-xs bg-secondary px-2.5 py-0.5 rounded-full border border-border">
+              {formatQuestionCount(activeAttemptCount, i18n.language)}
+            </span>
+          </div>
+
+          <input
+            type="range"
+            min={1}
+            max={Math.max(1, totalSelected)}
+            step={1}
+            value={activeAttemptCount}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              setQuestionCountPerAttempt(val);
               if (modalError) setModalError(null);
             }}
             className="w-full h-2 bg-secondary rounded-lg appearance-none cursor-pointer accent-primary"

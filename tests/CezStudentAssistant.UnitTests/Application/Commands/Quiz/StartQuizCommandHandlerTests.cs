@@ -159,4 +159,51 @@ public class StartQuizCommandHandlerTests
         await act.Should().ThrowAsync<NotFoundException>()
             .WithMessage(QuizMessageConsts.QuizNotFound);
     }
+
+    [Test]
+    public async Task Handle_ShouldCapSelectedQuestionsToQuestionCountPerAttempt_WhenDifficultyConfigExceedsQuestionCountPerAttempt()
+    {
+        var userId = Guid.NewGuid();
+        var quizId = Guid.NewGuid();
+        var user = new UserEntity { Id = userId, UserName = "student" };
+        var course = new CourseEntity { Id = Guid.NewGuid(), Name = "Course 1", Users = new List<UserEntity> { user } };
+        var quiz = new QuizEntity
+        {
+            Id = quizId,
+            UserId = userId,
+            Name = "Quiz 1",
+            CourseId = course.Id,
+            Course = course,
+            QuestionCountPerAttempt = 3,
+            EasyQuestionCountPerAttempt = 2,
+            MediumQuestionCountPerAttempt = 2,
+            HardQuestionCountPerAttempt = 1
+        };
+
+        for (int i = 0; i < 2; i++)
+        {
+            quiz.Questions.Add(new Question { Id = Guid.NewGuid(), Content = $"Easy {i}", Type = QuestionType.SingleChoice, Difficulty = QuestionDifficulty.Easy, QuizId = quizId, Quiz = quiz });
+            quiz.Questions.Add(new Question { Id = Guid.NewGuid(), Content = $"Medium {i}", Type = QuestionType.SingleChoice, Difficulty = QuestionDifficulty.Medium, QuizId = quizId, Quiz = quiz });
+        }
+        quiz.Questions.Add(new Question { Id = Guid.NewGuid(), Content = "Hard 0", Type = QuestionType.SingleChoice, Difficulty = QuestionDifficulty.Hard, QuizId = quizId, Quiz = quiz });
+
+        var mockQuizDbSet = new List<QuizEntity> { quiz }.BuildMockDbSet();
+        _quizRepository.Find(Arg.Any<Expression<Func<QuizEntity, bool>>>()).Returns(mockQuizDbSet);
+
+        var command = new StartQuizCommand
+        {
+            UserId = userId,
+            QuizId = quizId
+        };
+
+        var result = await _sut.Handle(command, CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result.Success.Should().BeTrue();
+        result.Data.Should().NotBeNull();
+        result.Data!.QuestionCount.Should().Be(3);
+        result.Data.Questions.Should().HaveCount(3);
+
+        await _quizAttemptRepository.Received(1).AddAsync(Arg.Is<QuizAttempt>(a => a.QuizId == quizId && a.QuestionCount == 3 && a.Answers.Count == 3), Arg.Any<CancellationToken>());
+    }
 }

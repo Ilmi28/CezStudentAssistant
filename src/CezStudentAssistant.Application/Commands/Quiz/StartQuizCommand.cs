@@ -76,6 +76,12 @@ public class StartQuizCommandHandler(IUnitOfWork unitOfWork) : BaseCommandHandle
                     .Take(questionsToTake)
                     .ToList();
             }
+            else if (quiz.QuestionCountPerAttempt.HasValue && quiz.QuestionCountPerAttempt.Value > 0 && selectedQuestions.Count > quiz.QuestionCountPerAttempt.Value)
+            {
+                selectedQuestions = selectedQuestions
+                    .Take(quiz.QuestionCountPerAttempt.Value)
+                    .ToList();
+            }
         }
         else
         {
