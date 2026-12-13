@@ -37,7 +37,8 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          # Override with a DEPLOY_PATH secret only if the checkout lives somewhere else.
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/home/ubuntu/CezStudentAssistant' }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/deploy_key \
@@ -71,7 +72,8 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          # Override with a DEPLOY_PATH secret only if the checkout lives somewhere else.
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/home/ubuntu/CezStudentAssistant' }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/deploy_key \
