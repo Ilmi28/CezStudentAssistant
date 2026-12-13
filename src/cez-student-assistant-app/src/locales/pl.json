@@ -92,6 +92,8 @@
         "syncSubtitleNoDate": "Brak historii synchronizacji",
         "syncBtn": "Uruchom synchronizację",
         "syncBtnLoading": "Synchronizacja...",
+        "syncInProgress": "Synchronizacja w toku — pobieranie materiałów...",
+        "syncInProgressProgress": "Synchronizacja w toku — przetworzono {{completed}} z {{total}} przedmiotów",
         "connectCezBtn": "Połącz z CEZ",
         "title": "Moje przedmioty",
         "searchPlaceholder": "Szukaj...",

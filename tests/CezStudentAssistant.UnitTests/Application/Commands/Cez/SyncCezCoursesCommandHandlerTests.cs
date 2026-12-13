@@ -36,7 +36,7 @@ public class SyncCezCoursesCommandHandlerTests
         var command = new SyncCezCoursesCommand { UserId = userId };
         
         var job = new Job { JobId = "pending", UserId = userId, Status = JobStatus.Enqueued, Type = JobType.CezSync };
-        _jobService.CreateJobAsync(userId, JobType.CezSync, Arg.Any<CancellationToken>()).Returns(job);
+        _jobService.CreateJobAsync(userId, JobType.CezSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(job);
         _jobScheduler.Enqueue<ICezService>(Arg.Any<Expression<Action<ICezService>>>()).Returns("job-123");
 
         var result = await _sut.Handle(command, CancellationToken.None);
@@ -45,7 +45,7 @@ public class SyncCezCoursesCommandHandlerTests
         result.Success.Should().BeTrue();
 
         _jobScheduler.Received(1).Enqueue<ICezService>(Arg.Any<Expression<Action<ICezService>>>());
-        await _jobService.Received(1).CreateJobAsync(userId, JobType.CezSync, Arg.Any<CancellationToken>());
+        await _jobService.Received(1).CreateJobAsync(userId, JobType.CezSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
         await _jobService.Received(1).UpdateJobAsync(job, JobStatus.Enqueued, "job-123", Arg.Any<CancellationToken>());
     }
 
@@ -56,7 +56,7 @@ public class SyncCezCoursesCommandHandlerTests
         var command = new SyncCezCoursesCommand { UserId = userId };
 
         var job = new Job { JobId = "pending", UserId = userId, Status = JobStatus.Enqueued, Type = JobType.CezSync };
-        _jobService.CreateJobAsync(userId, JobType.CezSync, Arg.Any<CancellationToken>()).Returns(job);
+        _jobService.CreateJobAsync(userId, JobType.CezSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(job);
 
         _jobScheduler.When(x => x.Enqueue<ICezService>(Arg.Any<Expression<Action<ICezService>>>()))
             .Do(x => throw new Exception("Hangfire Error"));

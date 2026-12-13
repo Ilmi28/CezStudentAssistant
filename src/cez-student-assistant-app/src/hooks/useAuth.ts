@@ -15,7 +15,7 @@ export function useAuth() {
 
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { setError, setLoading, setShowCezModal } = useUI();
+  const { setError, setLoading, setShowCezModal, applyTheme } = useUI();
 
   const checkAuthStatus = async () => {
     try {
@@ -24,6 +24,15 @@ export function useAuth() {
         ctx.setUsername(profile.userName);
         localStorage.setItem("username", profile.userName);
         ctx.setFullName(profile.fullName || null);
+
+        // Applied on startup so the saved theme is in effect everywhere,
+        // not only after the preferences page has been opened.
+        try {
+          const config = await userService.getUserConfiguration();
+          applyTheme(config.theme);
+        } catch (configErr) {
+          console.debug("[useAuth] User configuration load failed:", configErr);
+        }
 
         try {
           const cezStatus = await cezService.getCezStatus();
@@ -77,6 +86,15 @@ export function useAuth() {
     } catch (profileErr) {
       console.debug("[useAuth] Failed to fetch full profile after login:", profileErr);
     }
+
+    // Each account can have its own theme, so it is loaded and cached right after signing in.
+    try {
+      const config = await userService.getUserConfiguration();
+      applyTheme(config.theme);
+    } catch (configErr) {
+      console.debug("[useAuth] Failed to fetch configuration after login:", configErr);
+    }
+
     navigate("/home");
   };
 

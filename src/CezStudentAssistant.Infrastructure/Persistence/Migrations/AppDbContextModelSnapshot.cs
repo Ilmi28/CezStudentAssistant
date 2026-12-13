@@ -358,6 +358,9 @@ namespace CezStudentAssistant.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("LastModifiedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ParentJobId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -368,6 +371,8 @@ namespace CezStudentAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ParentJobId");
 
                     b.HasIndex("UserId");
 
@@ -930,11 +935,18 @@ namespace CezStudentAssistant.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("CezStudentAssistant.Domain.Entities.Job", b =>
                 {
+                    b.HasOne("CezStudentAssistant.Domain.Entities.Job", "ParentJob")
+                        .WithMany("ChildJobs")
+                        .HasForeignKey("ParentJobId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("CezStudentAssistant.Domain.Entities.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("ParentJob");
 
                     b.Navigation("User");
                 });
@@ -1138,6 +1150,11 @@ namespace CezStudentAssistant.Infrastructure.Persistence.Migrations
                     b.Navigation("Attempts");
 
                     b.Navigation("Cards");
+                });
+
+            modelBuilder.Entity("CezStudentAssistant.Domain.Entities.Job", b =>
+                {
+                    b.Navigation("ChildJobs");
                 });
 
             modelBuilder.Entity("CezStudentAssistant.Domain.Entities.Question", b =>

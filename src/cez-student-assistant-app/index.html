@@ -5,6 +5,25 @@
     <link rel="icon" type="image/png" href="/src/assets/pb-emblem-black.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CEZ Student Assistant - Politechnika Białostocka</title>
+    <script>
+      // Applies the cached theme before the first paint so the app never flashes the wrong one.
+      (function () {
+        try {
+          var theme = Number(localStorage.getItem("theme"));
+          var isDark;
+          if (theme === 1) isDark = true;
+          else if (theme === 2) isDark = false;
+          else if (theme === 3) isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          else {
+            var stored = localStorage.getItem("darkMode");
+            isDark = stored !== null ? stored === "true" : true;
+          }
+          document.documentElement.classList.toggle("dark", !!isDark);
+        } catch (e) {
+          document.documentElement.classList.add("dark");
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,8 +1,10 @@
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { CourseContext } from "../contexts/CourseContext";
+import { EMPTY_SYNC_PROGRESS } from "../contexts/UIContext";
 import { courseService, cezService, UnauthorizedError } from "../services";
 import { useAuth } from "./useAuth";
+import { useCezStatus } from "./useCezSync";
 import { useUI } from "./useUI";
 
 export function useCourse() {
@@ -12,8 +14,9 @@ export function useCourse() {
   }
 
   const { t } = useTranslation();
-  const { handleLogout, setIsCezConnected, setLastCezSync } = useAuth();
-  const { setError, setSyncing } = useUI();
+  const { handleLogout } = useAuth();
+  const { setError, setSyncing, setSyncProgress } = useUI();
+  const { refreshCezStatus } = useCezStatus();
 
   const refreshCourses = async (pageNumber: number = 1, pageSize: number = 100, searchTerm?: string) => {
     try {
@@ -31,24 +34,20 @@ export function useCourse() {
 
   const handleSyncCourses = async () => {
     setSyncing(true);
+    setSyncProgress(EMPTY_SYNC_PROGRESS);
     try {
       await cezService.syncCourses();
       await refreshCourses();
-      try {
-        const cezStatus = await cezService.getCezStatus();
-        setIsCezConnected(cezStatus.isConnected);
-        setLastCezSync(cezStatus.lastSyncAt);
-      } catch (cezErr) {
-        console.debug("[useCourse] CEZ status fallback on sync:", cezErr);
-      }
+      // The POST only enqueues the job: the banner stays in the syncing state
+      // until the status endpoint reports that every course has been processed.
+      await refreshCezStatus();
     } catch (err: any) {
+      setSyncing(false);
       if (err instanceof UnauthorizedError) {
         handleLogout();
         return;
       }
       setError(err.message || t("common.errorConnection"));
-    } finally {
-      setSyncing(false);
     }
   };
 

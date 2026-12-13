@@ -35,6 +35,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                   .UsingEntity("ChatThreadResources");
         });
 
+        modelBuilder.Entity<Job>(entity =>
+        {
+            entity.HasOne(j => j.ParentJob)
+                  .WithMany(j => j.ChildJobs)
+                  .HasForeignKey(j => j.ParentJobId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<ChatMessage>(entity =>
         {
             entity.HasOne(m => m.ChatThread)

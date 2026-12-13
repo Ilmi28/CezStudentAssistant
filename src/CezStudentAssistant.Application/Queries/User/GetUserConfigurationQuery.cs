@@ -41,7 +41,10 @@ public class GetUserConfigurationQueryHandler(IUnitOfWork unitOfWork)
         if (isCezConnected)
         {
             var jobRepo = unitOfWork.Repository<IJobRepository>();
-            var latestJob = await jobRepo.Find(j => j.UserId == query.UserId && j.Type == JobType.CezSync, true)
+            var latestJob = await jobRepo
+                .Find(j => j.UserId == query.UserId
+                    && j.Type == JobType.CezSync
+                    && (j.Status == JobStatus.Succeeded || j.Status == JobStatus.Failed), true)
                 .OrderByDescending(j => j.LastModifiedAt != default ? j.LastModifiedAt : j.CreatedAt)
                 .FirstOrDefaultAsync(ct);
 

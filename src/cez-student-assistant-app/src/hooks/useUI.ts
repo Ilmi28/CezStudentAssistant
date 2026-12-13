@@ -2,6 +2,7 @@ import { useContext, useEffect } from "react";
 import { UIContext } from "../contexts/UIContext";
 import { userService } from "../services";
 import { UserTheme, UserLanguage } from "../types";
+import { applyDarkModeClass, isDarkTheme } from "../helpers/themeHelper";
 
 export function useUI() {
   const ctx = useContext(UIContext);
@@ -10,21 +11,12 @@ export function useUI() {
   }
 
   const applyTheme = (theme: UserTheme) => {
+    // setCurrentTheme also caches the theme, so the next app start renders with it straight away.
     ctx.setCurrentTheme(theme);
-    let isDark = false;
-    if (theme === UserTheme.Dark) {
-      isDark = true;
-    } else if (theme === UserTheme.Light) {
-      isDark = false;
-    } else if (theme === UserTheme.System) {
-      isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    }
+
+    const isDark = isDarkTheme(theme);
     ctx.setDarkMode(isDark);
-    if (isDark) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    applyDarkModeClass(isDark);
   };
 
   useEffect(() => {
@@ -33,13 +25,8 @@ export function useUI() {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
     const handleChange = (e: MediaQueryListEvent) => {
-      const isDark = e.matches;
-      ctx.setDarkMode(isDark);
-      if (isDark) {
-        document.documentElement.classList.add("dark");
-      } else {
-        document.documentElement.classList.remove("dark");
-      }
+      ctx.setDarkMode(e.matches);
+      applyDarkModeClass(e.matches);
     };
 
     mediaQuery.addEventListener("change", handleChange);

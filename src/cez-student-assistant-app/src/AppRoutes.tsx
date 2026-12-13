@@ -22,7 +22,7 @@ import ChatThreadDetailsPage from "./pages/ChatThreadDetailsPage";
 export default function AppRoutes() {
   const { isAuthenticated, isAuthChecking, isCezConnected, lastCezSync, handleLoginSuccess } = useAuth();
   const { courses, handleSyncCourses, createCourse } = useCourse();
-  const { syncing, setError } = useUI();
+  const { syncing, syncProgress, setError } = useUI();
 
   if (isAuthChecking) {
     return <AppSplashLoader />;
@@ -36,7 +36,7 @@ export default function AppRoutes() {
 
       <Route element={isAuthenticated ? <DashboardLayout /> : <Navigate to="/login" replace />}>
         <Route path="/home"       element={<HomePage />} />
-        <Route path="/courses"    element={<CoursesPage courses={courses} syncing={syncing} onSyncCourses={handleSyncCourses} onCreateCourse={createCourse} isCezConnected={isCezConnected} lastCezSync={lastCezSync} />} />
+        <Route path="/courses"    element={<CoursesPage courses={courses} syncing={syncing} onSyncCourses={handleSyncCourses} onCreateCourse={createCourse} isCezConnected={isCezConnected} lastCezSync={lastCezSync} syncProgress={syncProgress} />} />
         <Route path="/quizzes"    element={<QuizzesPage />} />
         <Route path="/flashcards" element={<FlashcardsPage />} />
         <Route path="/chats"      element={<ChatsPage />} />

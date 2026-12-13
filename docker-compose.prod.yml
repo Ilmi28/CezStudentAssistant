@@ -37,6 +37,7 @@ services:
       ConnectionStrings__AzureBlobStorage: DefaultEndpointsProtocol=http;AccountName=${AZURITE_ACCOUNT_NAME};AccountKey=${AZURITE_ACCOUNT_KEY};BlobEndpoint=http://azurite:10000/${AZURITE_ACCOUNT_NAME};
       JwtSettings__Secret: ${JWT_SECRET}
       Gemini__ApiKey: ${GEMINI_API_KEY}
+      Gemini__DefaultModel: ${GEMINI_MODEL:-gemini-3.8-flash}
       Cez__ApiBaseUrl: ${CEZ_API_BASE_URL:-https://cez.wi.pb.edu.pl/}
       HTTPS_PROXY: socks5://172.17.0.1:1080
       NO_PROXY: db,azurite,localhost,127.0.0.1

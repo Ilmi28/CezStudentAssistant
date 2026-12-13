@@ -51,7 +51,7 @@ export default function PreferencesPage() {
     checkAuthStatus
   } = useAuth();
 
-  const { applyTheme, updateTheme, updateUserLanguage, setShowCezModal, syncing, setSuccess } = useUI();
+  const { applyTheme, updateTheme, updateUserLanguage, setShowCezModal, syncing, syncProgress, setSuccess } = useUI();
   const { handleSyncCourses } = useCourse();
   const { usage, loadingUsage } = useUser();
   const { t, i18n } = useTranslation();
@@ -167,6 +167,13 @@ export default function PreferencesPage() {
         timeStyle: "short",
       })
     : t("courses.syncSubtitleNoDate");
+
+  const syncStatusText = syncProgress.total > 0
+    ? t("courses.syncInProgressProgress", {
+        completed: syncProgress.completed,
+        total: syncProgress.total,
+      })
+    : t("courses.syncInProgress");
 
   return (
     <div className="w-full space-y-8 pb-12 animate-in fade-in duration-300">
@@ -378,7 +385,7 @@ export default function PreferencesPage() {
 
         <div className="space-y-3.5">
           <Text size="sm" variant="muted">
-            {t("courses.syncSubtitleDate", { date: formattedSyncDate })}
+            {syncing ? syncStatusText : t("courses.syncSubtitleDate", { date: formattedSyncDate })}
           </Text>
           <Flex gap={3}>
             <SecondaryButton

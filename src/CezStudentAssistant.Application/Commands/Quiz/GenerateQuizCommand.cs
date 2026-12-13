@@ -79,7 +79,7 @@ public class GenerateQuizCommandHandler(
         await quizRepo.AddAsync(quiz, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
-        var job = await jobService.CreateJobAsync(command.UserId, JobType.QuizGeneration, ct);
+        var job = await jobService.CreateJobAsync(command.UserId, JobType.QuizGeneration, ct: ct);
 
         var dto = new GenerateQuizDto
         {

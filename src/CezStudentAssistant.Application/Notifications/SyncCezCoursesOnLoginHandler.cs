@@ -14,7 +14,7 @@ public sealed class SyncCezCoursesOnLoginHandler(IJobScheduler jobScheduler, IJo
 {
     public async Task Handle(CezLoginSucceededNotification notification, CancellationToken cancellationToken)
     {
-        var job = await jobService.CreateJobAsync(notification.UserId, JobType.CezSync, cancellationToken);
+        var job = await jobService.CreateJobAsync(notification.UserId, JobType.CezSync, ct: cancellationToken);
 
         var jobId = jobScheduler.Enqueue<ICezService>((cezService) => cezService.SyncUserCourses(notification.UserId, cancellationToken));
 

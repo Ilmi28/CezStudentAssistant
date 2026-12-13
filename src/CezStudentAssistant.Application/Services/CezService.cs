@@ -12,6 +12,7 @@ using CezStudentAssistant.Domain.Interfaces.Repositories;
 using HeyRed.Mime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace CezStudentAssistant.Application.Services;
 
@@ -22,7 +23,8 @@ public class CezService(
     IAIClient aiClient,
     IJobScheduler jobScheduler,
     IJobService jobService,
-    IConfiguration configuration) : ICezService
+    IConfiguration configuration,
+    ILogger<CezService> logger) : ICezService
 {
     private readonly string _containerName = configuration["BlobContainerSettings:CourseFilesContainer"]
         ?? throw new InvalidOperationException(CourseMessageConsts.CourseFilesContainerConfigMissing);
@@ -192,9 +194,12 @@ public class CezService(
 
             await SynchronizeCoursesAsync(localUser, externalCourses, ct);
 
-            EnqueueCourseSyncJobs(cezUser.Token, externalCourses, ct);
+            var enqueuedContentJobs = await EnqueueCourseSyncJobs(cezUser.Token, userId, job.Id, externalCourses, ct);
 
-            await jobService.UpdateJobAsync(job, JobStatus.Succeeded, ct: ct);
+            if (enqueuedContentJobs == 0)
+            {
+                await jobService.UpdateJobAsync(job, JobStatus.Succeeded, ct: ct);
+            }
         }
         catch
         {
@@ -233,7 +238,7 @@ public class CezService(
 
             if (latestSucceededJob == null || latestSucceededJob.CreatedAt <= cutoffDate)
             {
-                var job = await jobService.CreateJobAsync(cezUser.UserId, JobType.CezSync, ct);
+                var job = await jobService.CreateJobAsync(cezUser.UserId, JobType.CezSync, ct: ct);
                 var jobId = jobScheduler.Enqueue<ICezService>(service => service.SyncUserCourses(cezUser.UserId, ct));
                 await jobService.UpdateJobAsync(job, JobStatus.Enqueued, jobId, ct);
             }
@@ -313,20 +318,80 @@ public class CezService(
         await unitOfWork.SaveChangesAsync(ct);
     }
 
-    private void EnqueueCourseSyncJobs(string token, List<CezCourse> externalCourses, CancellationToken ct)
+    private async Task<int> EnqueueCourseSyncJobs(
+        string token,
+        Guid userId,
+        Guid parentJobId,
+        List<CezCourse> externalCourses,
+        CancellationToken ct)
     {
+        var enqueuedCount = 0;
+
         foreach (var course in externalCourses)
         {
+            var contentJob = await jobService.CreateJobAsync(userId, JobType.CezContentSync, parentJobId, ct);
+
             var request = new CezCourseRequest
             {
                 Token = token,
-                CourseId = course.ExternalId
+                CourseId = course.ExternalId,
+                JobId = contentJob.Id
             };
+
+            // The job row is already persisted as Enqueued, and the worker owns its status from here on:
+            // writing back to it after scheduling could overwrite a status the job has just set itself.
             jobScheduler.Enqueue<ICezService>(job => job.SyncCourseContent(request, ct));
+
+            enqueuedCount++;
         }
+
+        return enqueuedCount;
     }
 
     public async Task SyncCourseContent(CezCourseRequest courseRequest, CancellationToken cancellationToken)
+    {
+        var contentJob = courseRequest.JobId.HasValue
+            ? await jobService.GetJobAsync(courseRequest.JobId.Value, cancellationToken)
+            : null;
+
+        if (contentJob == null)
+        {
+            await SyncCourseContentInternal(courseRequest, cancellationToken);
+            return;
+        }
+
+        await UpdateContentJobStatusAsync(contentJob, JobStatus.Processing, cancellationToken);
+
+        try
+        {
+            await SyncCourseContentInternal(courseRequest, cancellationToken);
+            await UpdateContentJobStatusAsync(contentJob, JobStatus.Succeeded, cancellationToken);
+        }
+        catch
+        {
+            await UpdateContentJobStatusAsync(contentJob, JobStatus.Failed, cancellationToken);
+            throw;
+        }
+    }
+
+    private async Task UpdateContentJobStatusAsync(Job contentJob, JobStatus status, CancellationToken ct)
+    {
+        try
+        {
+            await jobService.UpdateJobAsync(contentJob, status, ct: ct);
+
+            if (contentJob.ParentJobId.HasValue)
+            {
+                await jobService.SyncParentJobStatusAsync(contentJob.ParentJobId.Value, ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[CEZ] Failed to update content sync job {JobId} to status {Status}.", contentJob.Id, status);
+        }
+    }
+
+    private async Task SyncCourseContentInternal(CezCourseRequest courseRequest, CancellationToken cancellationToken)
     {
         var courseContentResponse = await cezApiClient.GetCourseContent(courseRequest);
 

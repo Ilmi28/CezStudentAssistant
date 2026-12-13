@@ -22,14 +22,21 @@ public class JobService(IUnitOfWork unitOfWork, IJobNotificationService notifica
             .FirstOrDefaultAsync(ct);
     }
 
-    public async Task<Job> CreateJobAsync(Guid userId, JobType type, CancellationToken ct = default)
+    public async Task<Job?> GetJobAsync(Guid id, CancellationToken ct = default)
+    {
+        var repo = unitOfWork.Repository<IJobRepository>();
+        return await repo.GetByIdAsync(id, ct);
+    }
+
+    public async Task<Job> CreateJobAsync(Guid userId, JobType type, Guid? parentJobId = null, CancellationToken ct = default)
     {
         var job = new Job
         {
             UserId = userId,
             JobId = "pending",
             Status = JobStatus.Enqueued,
-            Type = type
+            Type = type,
+            ParentJobId = parentJobId
         };
 
         var repo = unitOfWork.Repository<IJobRepository>();
@@ -48,5 +55,39 @@ public class JobService(IUnitOfWork unitOfWork, IJobNotificationService notifica
         job.Status = status;
         await unitOfWork.SaveChangesAsync(ct);
         await notificationService.SendJobStatusUpdateAsync(job.UserId, job.JobId, status, ct);
+    }
+
+    public async Task SyncParentJobStatusAsync(Guid parentJobId, CancellationToken ct = default)
+    {
+        var repo = unitOfWork.Repository<IJobRepository>();
+
+        var parentJob = await repo.GetByIdAsync(parentJobId, ct);
+        if (parentJob == null)
+        {
+            return;
+        }
+
+        var childStatuses = await repo.Find(j => j.ParentJobId == parentJobId, true)
+            .Select(j => j.Status)
+            .ToListAsync(ct);
+
+        if (childStatuses.Count == 0)
+        {
+            return;
+        }
+
+        var isPending = childStatuses.Any(s => s is JobStatus.Enqueued or JobStatus.Processing);
+        var newStatus = isPending
+            ? JobStatus.Processing
+            : childStatuses.Any(s => s == JobStatus.Failed)
+                ? JobStatus.Failed
+                : JobStatus.Succeeded;
+
+        if (parentJob.Status == newStatus)
+        {
+            return;
+        }
+
+        await UpdateJobAsync(parentJob, newStatus, ct: ct);
     }
 }

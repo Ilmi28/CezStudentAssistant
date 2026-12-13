@@ -90,6 +90,8 @@
         "syncSubtitleNoDate": "No synchronization history",
         "syncBtn": "Run Synchronization",
         "syncBtnLoading": "Synchronizing...",
+        "syncInProgress": "Synchronization in progress — downloading materials...",
+        "syncInProgressProgress": "Synchronization in progress — {{completed}} of {{total}} courses processed",
         "connectCezBtn": "Connect to CEZ",
         "title": "My Courses",
         "searchPlaceholder": "Search...",

@@ -80,14 +80,14 @@ public class GenerateFlashcardsCommandHandlerTests
         _courseRepo.GetByIdAsync(courseId, Arg.Any<CancellationToken>()).Returns(course);
 
         var job = new Job { JobId = "pending", UserId = userId, Status = JobStatus.Enqueued, Type = JobType.FlashcardGeneration };
-        _jobService.CreateJobAsync(userId, JobType.FlashcardGeneration, Arg.Any<CancellationToken>()).Returns(job);
+        _jobService.CreateJobAsync(userId, JobType.FlashcardGeneration, Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(job);
 
         _jobScheduler.Enqueue<IFlashcardGenerationService>(Arg.Any<Expression<Action<IFlashcardGenerationService>>>()).Returns("job-123");
 
         var result = await _sut.Handle(command, CancellationToken.None);
 
         result.Success.Should().BeTrue();
-        await _jobService.Received(1).CreateJobAsync(userId, JobType.FlashcardGeneration, Arg.Any<CancellationToken>());
+        await _jobService.Received(1).CreateJobAsync(userId, JobType.FlashcardGeneration, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
         _jobScheduler.Received(1).Enqueue<IFlashcardGenerationService>(Arg.Any<Expression<Action<IFlashcardGenerationService>>>());
         await _jobService.Received(1).UpdateJobAsync(job, JobStatus.Enqueued, "job-123", Arg.Any<CancellationToken>());
     }

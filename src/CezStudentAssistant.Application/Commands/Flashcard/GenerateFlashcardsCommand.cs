@@ -72,7 +72,7 @@ public class GenerateFlashcardsCommandHandler(
         await deckRepo.AddAsync(deck, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
-        var job = await jobService.CreateJobAsync(command.UserId, JobType.FlashcardGeneration, ct);
+        var job = await jobService.CreateJobAsync(command.UserId, JobType.FlashcardGeneration, ct: ct);
 
         var dto = new GenerateFlashcardsDto
         {

@@ -12,6 +12,7 @@ using CezStudentAssistant.Domain.Enums;
 using CezStudentAssistant.Domain.Interfaces.Repositories;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using MockQueryable.NSubstitute;
 using NSubstitute;
 using NUnit.Framework;
@@ -41,6 +42,8 @@ public class CezServiceTests
     private ICezResourceRepository _cezResourceRepository = null!;
     private IJobRepository _jobRepository = null!;
 
+    private ILogger<CezService> _logger = null!;
+
     private CezService _sut = null!;
     private Job _existingJob = null!;
 
@@ -58,6 +61,7 @@ public class CezServiceTests
         _cezResourceRepository = Substitute.For<ICezResourceRepository>();
         _jobRepository = Substitute.For<IJobRepository>();
         _jobService = Substitute.For<IJobService>();
+        _logger = Substitute.For<ILogger<CezService>>();
 
         _unitOfWork.Repository<IUserRepository>().Returns(_userRepository);
         _unitOfWork.Repository<ICezUserRepository>().Returns(_cezUserRepository);
@@ -69,12 +73,22 @@ public class CezServiceTests
         _jobService.GetLatestJobAsync(Arg.Any<Guid>(), JobType.CezSync, Arg.Any<CancellationToken>())
             .Returns(_existingJob);
 
+        _jobService.CreateJobAsync(Arg.Any<Guid>(), JobType.CezContentSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(ci => new Job
+            {
+                JobId = "content-job-id",
+                UserId = ci.ArgAt<Guid>(0),
+                Type = JobType.CezContentSync,
+                ParentJobId = ci.ArgAt<Guid?>(2),
+                Status = JobStatus.Enqueued
+            });
+
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             { "BlobContainerSettings:CourseFilesContainer", "course-files" },
             { "CezSync:StaleSyncDaysThreshold", "1" }
         }).Build();
-        _sut = new CezService(_cezApiClient, _unitOfWork, _fileService, _aiClient, _jobScheduler, _jobService, configuration);
+        _sut = new CezService(_cezApiClient, _unitOfWork, _fileService, _aiClient, _jobScheduler, _jobService, configuration, _logger);
     }
 
     [TearDown]
@@ -366,6 +380,38 @@ public class CezServiceTests
         await _unitOfWork.Received().SaveChangesAsync(Arg.Any<CancellationToken>());
 
         await _jobService.Received(1).UpdateJobAsync(_existingJob, Domain.Enums.JobStatus.Processing, null, Arg.Any<CancellationToken>());
+
+        // One content sync job per course; the parent job stays in progress until they all finish.
+        await _jobService.Received(2).CreateJobAsync(userId, JobType.CezContentSync, _existingJob.Id, Arg.Any<CancellationToken>());
+        await _jobService.DidNotReceive().UpdateJobAsync(_existingJob, Domain.Enums.JobStatus.Succeeded, null, Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task SyncUserCourses_ShouldCompleteJobImmediately_WhenUserHasNoCourses()
+    {
+        // Arrange
+        var userId = Guid.NewGuid();
+        var cezUser = new CezUser { UserId = userId, Token = "token", ExternalUserId = 100, PrivateToken = "pt" };
+        var user = new User { Id = userId, UserName = "user", Courses = new List<Course>() };
+
+        _cezUserRepository.GetSingleAsync(Arg.Any<Expression<Func<CezUser, bool>>>(), Arg.Any<CancellationToken>())
+            .Returns(cezUser);
+
+        _cezApiClient.GetUserCourses(Arg.Any<CezUserRequest>())
+            .Returns(new CezGetUserCoursesResponse { Success = true, Data = new List<CezCourse>() });
+
+        _userRepository.GetByIdAsync(userId, Arg.Any<CancellationToken>(), includes: Arg.Any<Expression<Func<User, object>>[]>())
+            .Returns(user);
+
+        var mockCourseDbSet = new List<Course>().BuildMockDbSet();
+        _courseRepository.Find(Arg.Any<Expression<Func<Course, bool>>>())
+            .Returns(x => mockCourseDbSet);
+
+        // Act
+        await _sut.SyncUserCourses(userId, CancellationToken.None);
+
+        // Assert
+        await _jobService.DidNotReceive().CreateJobAsync(Arg.Any<Guid>(), JobType.CezContentSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
         await _jobService.Received(1).UpdateJobAsync(_existingJob, Domain.Enums.JobStatus.Succeeded, null, Arg.Any<CancellationToken>());
     }
 
@@ -401,6 +447,76 @@ public class CezServiceTests
 
         // Assert
         user.Courses.Count.Should().Be(1);
+    }
+
+    [Test]
+    public async Task SyncCourseContent_ShouldTrackJobAndSyncParent_WhenJobIdProvided()
+    {
+        // Arrange
+        var contentJob = ArrangeContentJob();
+        var request = new CezCourseRequest { CourseId = 1, Token = "token", JobId = contentJob.Id };
+
+        _cezApiClient.GetCourseContent(request)
+            .Returns(new CezCourseContentResponse { Success = true, Data = new List<CezCourseContent>() });
+
+        // Act
+        await _sut.SyncCourseContent(request, CancellationToken.None);
+
+        // Assert
+        await _jobService.Received(1).UpdateJobAsync(contentJob, JobStatus.Processing, null, Arg.Any<CancellationToken>());
+        await _jobService.Received(1).UpdateJobAsync(contentJob, JobStatus.Succeeded, null, Arg.Any<CancellationToken>());
+        await _jobService.Received(2).SyncParentJobStatusAsync(contentJob.ParentJobId!.Value, Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task SyncCourseContent_ShouldMarkJobFailedAndRethrow_WhenSyncFails()
+    {
+        // Arrange
+        var contentJob = ArrangeContentJob();
+        var request = new CezCourseRequest { CourseId = 1, Token = "token", JobId = contentJob.Id };
+
+        _cezApiClient.GetCourseContent(request)
+            .Returns(new CezCourseContentResponse { Success = false, Message = "Failed" });
+
+        // Act
+        Func<Task> act = () => _sut.SyncCourseContent(request, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BadRequestException>();
+        await _jobService.Received(1).UpdateJobAsync(contentJob, JobStatus.Failed, null, Arg.Any<CancellationToken>());
+        await _jobService.Received(2).SyncParentJobStatusAsync(contentJob.ParentJobId!.Value, Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task SyncCourseContent_ShouldNotTouchJobs_WhenJobIdMissing()
+    {
+        // Arrange
+        var request = new CezCourseRequest { CourseId = 1, Token = "token" };
+        _cezApiClient.GetCourseContent(request)
+            .Returns(new CezCourseContentResponse { Success = true, Data = new List<CezCourseContent>() });
+
+        // Act
+        await _sut.SyncCourseContent(request, CancellationToken.None);
+
+        // Assert
+        await _jobService.DidNotReceiveWithAnyArgs().UpdateJobAsync(null!, default, null, default);
+        await _jobService.DidNotReceiveWithAnyArgs().SyncParentJobStatusAsync(default, default);
+    }
+
+    private Job ArrangeContentJob()
+    {
+        var contentJob = new Job
+        {
+            JobId = "content-job-id",
+            UserId = Guid.NewGuid(),
+            Type = JobType.CezContentSync,
+            ParentJobId = Guid.NewGuid(),
+            Status = JobStatus.Enqueued
+        };
+
+        _jobService.GetJobAsync(contentJob.Id, Arg.Any<CancellationToken>()).Returns(contentJob);
+
+        return contentJob;
     }
 
     [Test]
@@ -730,7 +846,7 @@ public class CezServiceTests
             { "BlobContainerSettings:CourseFilesContainer", "course-files" }
         }).Build();
 
-        var sut = new CezService(_cezApiClient, _unitOfWork, _fileService, _aiClient, _jobScheduler, _jobService, configuration);
+        var sut = new CezService(_cezApiClient, _unitOfWork, _fileService, _aiClient, _jobScheduler, _jobService, configuration, _logger);
 
         Func<Task> act = () => sut.SyncStaleCezCoursesAsync(CancellationToken.None);
 
@@ -747,7 +863,7 @@ public class CezServiceTests
 
         await _sut.SyncStaleCezCoursesAsync(CancellationToken.None);
 
-        await _jobService.DidNotReceive().CreateJobAsync(Arg.Any<Guid>(), Arg.Any<JobType>(), Arg.Any<CancellationToken>());
+        await _jobService.DidNotReceive().CreateJobAsync(Arg.Any<Guid>(), Arg.Any<JobType>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 
     [Test]
@@ -788,7 +904,7 @@ public class CezServiceTests
             .Returns(ci => allJobs.Where(ci.Arg<Expression<Func<Job, bool>>>()));
 
         var createdJob = new Job { UserId = staleUserId, JobId = "new-job", Status = JobStatus.Enqueued, Type = JobType.CezSync };
-        _jobService.CreateJobAsync(staleUserId, JobType.CezSync, Arg.Any<CancellationToken>())
+        _jobService.CreateJobAsync(staleUserId, JobType.CezSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(createdJob);
 
         _jobScheduler.Enqueue<ICezService>(Arg.Any<Expression<Action<ICezService>>>())
@@ -796,8 +912,8 @@ public class CezServiceTests
 
         await _sut.SyncStaleCezCoursesAsync(CancellationToken.None);
 
-        await _jobService.Received(1).CreateJobAsync(staleUserId, JobType.CezSync, Arg.Any<CancellationToken>());
-        await _jobService.DidNotReceive().CreateJobAsync(freshUserId, JobType.CezSync, Arg.Any<CancellationToken>());
+        await _jobService.Received(1).CreateJobAsync(staleUserId, JobType.CezSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+        await _jobService.DidNotReceive().CreateJobAsync(freshUserId, JobType.CezSync, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
         await _jobService.Received(1).UpdateJobAsync(createdJob, JobStatus.Enqueued, "enqueued-job-id", Arg.Any<CancellationToken>());
     }
 }

@@ -20,7 +20,7 @@ public class SyncCezCoursesCommandHandler(
 
     protected override async Task ExecuteAsync(SyncCezCoursesCommand command, CancellationToken ct)
     {
-        var job = await jobService.CreateJobAsync(command.UserId, JobType.CezSync, ct);
+        var job = await jobService.CreateJobAsync(command.UserId, JobType.CezSync, ct: ct);
 
         var jobId = jobScheduler.Enqueue<ICezService>(service => service.SyncUserCourses(command.UserId, ct));
 

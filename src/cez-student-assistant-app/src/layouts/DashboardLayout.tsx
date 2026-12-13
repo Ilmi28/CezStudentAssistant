@@ -1,6 +1,6 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useAuth, useUI, useCourse, useQuiz } from "../hooks";
+import { useAuth, useUI, useCourse, useQuiz, useCezSyncWatcher } from "../hooks";
 import { Topbar, CezModal } from "../components";
 import { cezService, UnauthorizedError } from "../services";
 
@@ -13,6 +13,12 @@ export default function DashboardLayout() {
   const { pathname } = useLocation();
 
   const isChatThread = pathname.startsWith("/chats/") && pathname !== "/chats";
+
+  // Keeps the sync banner live while course content is still being processed in the background,
+  // and reloads the course list once the whole synchronization finishes.
+  useCezSyncWatcher(() => {
+    refreshCourses();
+  });
 
   const handleRefreshLists = async () => {
     setLoading(true);

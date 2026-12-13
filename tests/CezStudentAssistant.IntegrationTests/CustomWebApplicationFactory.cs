@@ -121,15 +121,37 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         });
     }
 
+    /// <summary>
+    /// Clears the data between tests while keeping the schema created by the migrations on host startup.
+    /// Dropping and re-creating the database here would remove the migrations history table, and the next
+    /// test fixture's host would then try to apply every migration again against existing tables.
+    /// </summary>
     public void ResetDatabase()
     {
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        db.Database.EnsureDeleted();
-        db.Database.EnsureCreated();
+
+        db.Database.Migrate();
+        db.Database.ExecuteSqlRaw(BuildTruncateAllTablesSql(db));
 
         var blobServiceClient = scope.ServiceProvider.GetRequiredService<BlobServiceClient>();
         var containerClient = blobServiceClient.GetBlobContainerClient("course-files");
         containerClient.CreateIfNotExists();
+    }
+
+    private static string BuildTruncateAllTablesSql(AppDbContext db)
+    {
+        var tables = db.Model.GetEntityTypes()
+            .Select(entityType => new
+            {
+                Schema = entityType.GetSchema() ?? "public",
+                Table = entityType.GetTableName()
+            })
+            .Where(t => !string.IsNullOrEmpty(t.Table))
+            .Select(t => $"\"{t.Schema}\".\"{t.Table}\"")
+            .Distinct()
+            .ToList();
+
+        return $"TRUNCATE TABLE {string.Join(", ", tables)} RESTART IDENTITY CASCADE;";
     }
 }

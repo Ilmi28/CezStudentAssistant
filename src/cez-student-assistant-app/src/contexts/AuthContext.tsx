@@ -1,4 +1,4 @@
-import { createContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useState, type ReactNode } from "react";
 
 export interface AuthContextState {
   username: string | null;
@@ -28,19 +28,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return localStorage.getItem("lastCezSync");
   });
 
-  const setIsCezConnected = (connected: boolean) => {
+  // Stable identities, so hooks can depend on them without re-running on every render.
+  const setIsCezConnected = useCallback((connected: boolean) => {
     setIsCezConnectedState(connected);
     localStorage.setItem("isCezConnected", connected ? "true" : "false");
-  };
+  }, []);
 
-  const setLastCezSync = (sync: string | null) => {
+  const setLastCezSync = useCallback((sync: string | null) => {
     setLastCezSyncState(sync);
     if (sync) {
       localStorage.setItem("lastCezSync", sync);
     } else {
       localStorage.removeItem("lastCezSync");
     }
-  };
+  }, []);
 
   return (
     <AuthContext.Provider

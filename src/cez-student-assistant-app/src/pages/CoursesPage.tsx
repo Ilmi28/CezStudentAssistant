@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import type { CourseDto } from "../services";
 import { SyncBanner, CourseList, AddCourseModal } from "../components";
 import { useCourse } from "../hooks";
+import type { SyncProgress } from "../contexts/UIContext";
 
 interface CoursesPageProps {
   courses: CourseDto[];
@@ -10,6 +11,7 @@ interface CoursesPageProps {
   onCreateCourse: (name: string, description?: string) => Promise<void>;
   isCezConnected?: boolean;
   lastCezSync?: string | null;
+  syncProgress?: SyncProgress;
 }
 
 export default function CoursesPage({
@@ -19,6 +21,7 @@ export default function CoursesPage({
   onCreateCourse,
   isCezConnected = false,
   lastCezSync,
+  syncProgress,
 }: CoursesPageProps) {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const { refreshCourses } = useCourse();
@@ -56,6 +59,7 @@ export default function CoursesPage({
         onSyncCourses={onSyncCourses}
         isCezConnected={isCezConnected}
         lastCezSync={lastCezSync}
+        syncProgress={syncProgress}
       />
 
       <CourseList

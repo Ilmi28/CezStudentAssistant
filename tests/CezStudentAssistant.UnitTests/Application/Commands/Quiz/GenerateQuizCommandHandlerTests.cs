@@ -67,7 +67,7 @@ public class GenerateQuizCommandHandlerTests
         _courseRepo.GetByIdAsync(courseId, Arg.Any<CancellationToken>()).Returns(course);
 
         var job = new Job { JobId = "pending", UserId = userId, Status = JobStatus.Enqueued, Type = JobType.QuizGeneration };
-        _jobService.CreateJobAsync(userId, JobType.QuizGeneration, Arg.Any<CancellationToken>()).Returns(job);
+        _jobService.CreateJobAsync(userId, JobType.QuizGeneration, Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(job);
         _jobScheduler.Enqueue<IQuizGenerationService>(Arg.Any<Expression<Action<IQuizGenerationService>>>()).Returns("job-abc");
 
         var result = await _sut.Handle(command, CancellationToken.None);
@@ -78,7 +78,7 @@ public class GenerateQuizCommandHandlerTests
         await _quizRepo.Received(1).AddAsync(Arg.Is<CezStudentAssistant.Domain.Entities.Quiz>(q => q.CourseId == courseId && q.Status == QuizStatusEnum.Generating && q.TimeLimitMinutes == 15), Arg.Any<CancellationToken>());
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
         _jobScheduler.Received(1).Enqueue<IQuizGenerationService>(Arg.Any<Expression<Action<IQuizGenerationService>>>());
-        await _jobService.Received(1).CreateJobAsync(userId, JobType.QuizGeneration, Arg.Any<CancellationToken>());
+        await _jobService.Received(1).CreateJobAsync(userId, JobType.QuizGeneration, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
         await _jobService.Received(1).UpdateJobAsync(job, JobStatus.Enqueued, "job-abc", Arg.Any<CancellationToken>());
     }
 
@@ -99,7 +99,7 @@ public class GenerateQuizCommandHandlerTests
         _courseRepo.GetByIdAsync(courseId, Arg.Any<CancellationToken>()).Returns(course);
 
         var job = new Job { JobId = "pending", UserId = userId, Status = JobStatus.Enqueued, Type = JobType.QuizGeneration };
-        _jobService.CreateJobAsync(userId, JobType.QuizGeneration, Arg.Any<CancellationToken>()).Returns(job);
+        _jobService.CreateJobAsync(userId, JobType.QuizGeneration, Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(job);
 
         _jobScheduler.When(x => x.Enqueue<IQuizGenerationService>(Arg.Any<Expression<Action<IQuizGenerationService>>>()))
             .Do(x => throw new Exception("Hangfire Error"));
