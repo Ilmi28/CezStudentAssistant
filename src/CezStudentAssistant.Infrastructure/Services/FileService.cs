@@ -38,6 +38,7 @@ public class FileService(BlobServiceClient blobServiceClient) : IFileService, IS
     public async Task<string> UploadAsync(Stream fileStream, string fileName, string containerName, string contentType, CancellationToken cancellationToken = default)
     {
         var containerClient = blobServiceClient.GetBlobContainerClient(containerName);
+        await containerClient.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
         var blobClient = containerClient.GetBlobClient(fileName);
 
         await blobClient.UploadAsync(fileStream, new BlobHttpHeaders { ContentType = contentType }, cancellationToken: cancellationToken);
