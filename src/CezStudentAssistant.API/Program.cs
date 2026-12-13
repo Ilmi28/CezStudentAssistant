@@ -10,6 +10,7 @@ using CezStudentAssistant.Application.Interfaces.Services;
 using CezStudentAssistant.Application.Responses;
 using CezStudentAssistant.Cez;
 using CezStudentAssistant.Infrastructure;
+using CezStudentAssistant.Infrastructure.Persistence.Data;
 using CezStudentAssistant.Infrastructure.Settings;
 using Hangfire;
 using Hangfire.Dashboard;
@@ -31,6 +32,12 @@ public class Program
         ConfigureServices(builder);
 
         var app = builder.Build();
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Database.Migrate();
+        }
 
         ConfigureMiddleware(app);
         MapEndpoints(app);
@@ -196,6 +203,10 @@ public class Program
         {
             app.UseSwagger();
             app.UseSwaggerUI();
+            app.UseHangfireDashboard("/hangfire", new DashboardOptions
+            {
+                Authorization = [new AllowAllDashboardAuthorizationFilter()]
+            });
         }
 
         app.UseHttpsRedirection();
@@ -204,11 +215,6 @@ public class Program
 
         app.UseAuthentication();
         app.UseAuthorization();
-
-        app.UseHangfireDashboard("/hangfire", new DashboardOptions
-        {
-            Authorization = [new AllowAllDashboardAuthorizationFilter()]
-        });
     }
 }
 

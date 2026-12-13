@@ -8,6 +8,7 @@ COPY ["src/CezStudentAssistant.Application/CezStudentAssistant.Application.cspro
 COPY ["src/CezStudentAssistant.Domain/CezStudentAssistant.Domain.csproj", "src/CezStudentAssistant.Domain/"]
 COPY ["src/CezStudentAssistant.Infrastructure/CezStudentAssistant.Infrastructure.csproj", "src/CezStudentAssistant.Infrastructure/"]
 COPY ["src/ExternalServices/CezStudentAssistant.Cez/CezStudentAssistant.Cez.csproj", "src/ExternalServices/CezStudentAssistant.Cez/"]
+COPY ["src/ExternalServices/CezStudentAssistant.AI/CezStudentAssistant.AI.csproj", "src/ExternalServices/CezStudentAssistant.AI/"]
 
 RUN dotnet restore "src/CezStudentAssistant.API/CezStudentAssistant.API.csproj"
 

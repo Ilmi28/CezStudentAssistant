@@ -1,21 +1,62 @@
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-CezStudentAssistantDb}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    command: azurite-blob --skipApiVersionCheck --loose --blobHost 0.0.0.0 --blobPort 10000 --location /data
+    environment:
+      AZURITE_ACCOUNTS: ${AZURITE_ACCOUNT_NAME}:${AZURITE_ACCOUNT_KEY}
+    volumes:
+      - azurite-data:/data
+    restart: unless-stopped
+
   api:
-    env_file: []
     build:
+      context: .
+      dockerfile: src/CezStudentAssistant.API/Dockerfile
       args:
         - BUILD_CONFIGURATION=Release
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      DB_CONNECTION_STRING: ${DB_CONNECTION_STRING}
-      CEZ_API_BASE_URL: ${CEZ_API_BASE_URL}
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-CezStudentAssistantDb};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__AzureBlobStorage: DefaultEndpointsProtocol=http;AccountName=${AZURITE_ACCOUNT_NAME};AccountKey=${AZURITE_ACCOUNT_KEY};BlobEndpoint=http://azurite:10000/${AZURITE_ACCOUNT_NAME};
+      JwtSettings__Secret: ${JWT_SECRET}
+      Gemini__ApiKey: ${GEMINI_API_KEY}
+      Cez__ApiBaseUrl: ${CEZ_API_BASE_URL:-https://cez.wi.pb.edu.pl/}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      azurite:
+        condition: service_started
     restart: unless-stopped
 
   frontend:
-    profiles: ["dev"]
+    build:
+      context: src/cez-student-assistant-app
+      dockerfile: Dockerfile.prod
+      args:
+        - VITE_API_URL=/api
+    volumes:
+      - /var/www/cez:/out
+    command: sh -c "rm -rf /out/* && cp -r /app/dist/* /out/"
 
-  db:
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-CezStudentAssistantDb}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    restart: unless-stopped
+volumes:
+  postgres_data:
+  azurite-data:
