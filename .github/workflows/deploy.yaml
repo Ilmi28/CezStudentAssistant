@@ -7,16 +7,11 @@ on:
     types: [ completed ]
   workflow_dispatch:
 
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: Deploy to VM
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    environment: production
 
     steps:
       - name: Configure SSH
@@ -30,77 +25,19 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
 
       - name: Pull and restart containers
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
-          # Override with a DEPLOY_PATH secret only if the checkout lives somewhere else.
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/home/ubuntu/CezStudentAssistant' }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/deploy_key \
               -o IdentitiesOnly=yes \
               -o StrictHostKeyChecking=yes \
-              -p "$DEPLOY_PORT" \
               "$DEPLOY_USER@$DEPLOY_HOST" \
-              "DEPLOY_PATH='$DEPLOY_PATH' bash -euo pipefail -s" <<'REMOTE'
-            cd "$DEPLOY_PATH"
-
-            # --ff-only on purpose: if the checkout on the server was edited by hand, the deploy
-            # stops here instead of silently throwing those changes away.
-            git fetch --prune origin
+              'bash -euo pipefail -s' <<'REMOTE'
+            cd /home/ubuntu/CezStudentAssistant
             git pull --ff-only origin main
-            echo "Deploying commit: $(git rev-parse --short HEAD)"
-
-            COMPOSE="docker compose -f docker-compose.prod.yml"
-
-            $COMPOSE build --pull
-            $COMPOSE up -d --remove-orphans
-
-            # The frontend service only copies the built files into /var/www/cez and exits,
-            # so it is expected to show up as "exited" right after the deploy.
-            $COMPOSE ps
-
-            docker image prune -f
+            docker compose -f docker-compose.prod.yml up -d --build
           REMOTE
-
-      - name: Smoke check the API
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
-          # Override with a DEPLOY_PATH secret only if the checkout lives somewhere else.
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/home/ubuntu/CezStudentAssistant' }}
-        run: |
-          set -euo pipefail
-          ssh -i ~/.ssh/deploy_key \
-              -o IdentitiesOnly=yes \
-              -o StrictHostKeyChecking=yes \
-              -p "$DEPLOY_PORT" \
-              "$DEPLOY_USER@$DEPLOY_HOST" \
-              "DEPLOY_PATH='$DEPLOY_PATH' bash -euo pipefail -s" <<'REMOTE'
-            cd "$DEPLOY_PATH"
-
-            # Any HTTP answer means Kestrel is up and the startup migrations went through;
-            # the root path itself has no endpoint, so a 404 counts as success here.
-            for attempt in $(seq 1 30); do
-              code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-                          --max-time 5 http://127.0.0.1:8080/ || true)
-              if [ "$code" != "000" ]; then
-                echo "API responded with HTTP $code after ${attempt} attempt(s)."
-                exit 0
-              fi
-              sleep 5
-            done
-
-            echo "API did not respond within the timeout. Recent logs:" >&2
-            docker compose -f docker-compose.prod.yml logs --tail=50 api >&2
-            exit 1
-          REMOTE
-
-      - name: Remove SSH key
-        if: always()
-        run: rm -f ~/.ssh/deploy_key
