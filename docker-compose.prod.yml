@@ -38,6 +38,8 @@ services:
       JwtSettings__Secret: ${JWT_SECRET}
       Gemini__ApiKey: ${GEMINI_API_KEY}
       Cez__ApiBaseUrl: ${CEZ_API_BASE_URL:-https://cez.wi.pb.edu.pl/}
+      HTTPS_PROXY: socks5://172.17.0.1:1080
+      NO_PROXY: db,azurite,localhost,127.0.0.1
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
