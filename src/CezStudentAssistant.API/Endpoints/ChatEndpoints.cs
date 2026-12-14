@@ -86,9 +86,22 @@ public static class ChatEndpoints
             httpContext.Response.Headers["X-Accel-Buffering"] = "no";
             await httpContext.Response.Body.FlushAsync(ct);
 
-            await foreach (var chunk in handler.ExecuteStreamAsync(command, ct))
+            var heartbeatInterval = TimeSpan.FromSeconds(15);
+            await using var chunks = handler.ExecuteStreamAsync(command, ct).GetAsyncEnumerator(ct);
+
+            while (true)
             {
-                var jsonChunk = JsonSerializer.Serialize(new { chunk });
+                var next = chunks.MoveNextAsync().AsTask();
+
+                while (await Task.WhenAny(next, Task.Delay(heartbeatInterval, ct)) != next)
+                {
+                    await httpContext.Response.WriteAsync(":keep-alive\n\n", ct);
+                    await httpContext.Response.Body.FlushAsync(ct);
+                }
+
+                if (!await next) break;
+
+                var jsonChunk = JsonSerializer.Serialize(new { chunk = chunks.Current });
                 await httpContext.Response.WriteAsync($"data: {jsonChunk}\n\n", ct);
                 await httpContext.Response.Body.FlushAsync(ct);
             }
