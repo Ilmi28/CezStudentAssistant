@@ -25,8 +25,6 @@ export function useAuth() {
         localStorage.setItem("username", profile.userName);
         ctx.setFullName(profile.fullName || null);
 
-        // Applied on startup so the saved theme is in effect everywhere,
-        // not only after the preferences page has been opened.
         try {
           const config = await userService.getUserConfiguration();
           applyTheme(config.theme);
@@ -87,7 +85,6 @@ export function useAuth() {
       console.debug("[useAuth] Failed to fetch full profile after login:", profileErr);
     }
 
-    // Each account can have its own theme, so it is loaded and cached right after signing in.
     try {
       const config = await userService.getUserConfiguration();
       applyTheme(config.theme);

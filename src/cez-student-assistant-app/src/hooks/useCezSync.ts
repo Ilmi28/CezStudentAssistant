@@ -5,16 +5,10 @@ import type { CezStatusDto } from "../types";
 import { useAuth } from "./useAuth";
 import { useUI } from "./useUI";
 
-/** How often the CEZ status is re-read while a synchronization is still running. */
 const SYNC_POLL_INTERVAL_MS = 4000;
 
-/** Minimum gap between two status reads triggered by job notifications. */
 const STATUS_REFRESH_THROTTLE_MS = 1000;
 
-/**
- * Reads the CEZ status from the API and mirrors it into the auth and UI contexts.
- * Contains no effects, so it can safely be used by several components at once.
- */
 export function useCezStatus() {
   const { setIsCezConnected, setLastCezSync } = useAuth();
   const { setSyncing, setSyncProgress } = useUI();
@@ -42,11 +36,6 @@ export function useCezStatus() {
   return { refreshCezStatus };
 }
 
-/**
- * Keeps the CEZ sync state up to date for as long as the component is mounted:
- * refreshes on job notifications from SignalR and polls while a sync is running.
- * Calls {@link onSyncFinished} once a running synchronization stops.
- */
 export function useCezSyncWatcher(onSyncFinished?: () => void) {
   const { refreshCezStatus } = useCezStatus();
   const { syncing } = useUI();

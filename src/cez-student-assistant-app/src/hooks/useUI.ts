@@ -11,7 +11,6 @@ export function useUI() {
   }
 
   const applyTheme = (theme: UserTheme) => {
-    // setCurrentTheme also caches the theme, so the next app start renders with it straight away.
     ctx.setCurrentTheme(theme);
 
     const isDark = isDarkTheme(theme);

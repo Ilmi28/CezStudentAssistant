@@ -211,9 +211,6 @@ public class Program
         }
         else
         {
-            // Outside development the dashboard sits behind the reverse proxy, so it is mounted
-            // only when a password is configured, and then read-only: it is there to look at what
-            // the jobs did, not to requeue or delete them from a browser.
             var dashboardPassword = app.Configuration["Hangfire:DashboardPassword"];
 
             if (!string.IsNullOrWhiteSpace(dashboardPassword))
@@ -265,7 +262,6 @@ sealed class BasicAuthDashboardAuthorizationFilter(string user, string password)
             }
             catch (FormatException)
             {
-                // Not valid base64; fall through to the challenge below.
             }
         }
 
@@ -274,7 +270,6 @@ sealed class BasicAuthDashboardAuthorizationFilter(string user, string password)
         return false;
     }
 
-    // Compared in fixed time so that a wrong password cannot be narrowed down by timing.
     private static bool AreEqual(string left, string right) =>
         CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(left),

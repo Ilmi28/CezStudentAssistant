@@ -33,6 +33,8 @@ public class GeminiAIClient(
         : throw new InvalidOperationException("Configuration 'Gemini:MaxAttempts' is missing or invalid.");
     private readonly int[] _retryDelaysMs = GetRetryDelays(configuration);
 
+    private const string ChatFailureNotice = "*Coś poszło nie tak. Spróbuj ponownie później.*";
+
     public async Task<AIQuizResponse> GenerateQuizAsync(AIQuizRequest request)
     {
         var prompt = quizService.BuildPrompt(request);
@@ -221,141 +223,131 @@ public class GeminiAIClient(
             _model, contents.Count, userParts.Count, promptChars);
 
         var callSw = Stopwatch.StartNew();
-        var attempts = 0;
         var hasYielded = false;
-        Exception? caughtException = null;
+        Exception? fatalError = null;
 
-        while (true)
+        for (var attempt = 1; attempt <= _maxAttempts; attempt++)
         {
-            attempts++;
-            IAsyncEnumerator<GenerateContentResponse>? enumerator = null;
-
-            try
-            {
-                var stream = client.Models.GenerateContentStreamAsync(_model, contents, config);
-                enumerator = stream.GetAsyncEnumerator(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                yield break;
-            }
-            catch (ClientError ex) when (!hasYielded && attempts < _maxAttempts)
-            {
-                if (ex.StatusCode != 429 && ex.StatusCode != 500 && ex.StatusCode != 503 && ex.StatusCode != 504)
-                {
-                    caughtException = ex;
-                    break;
-                }
-
-                var delayIndex = Math.Min(attempts - 1, _retryDelaysMs.Length - 1);
-                var delay = _retryDelaysMs[delayIndex];
-                logger.LogWarning("[GEMINI] Chat stream attempt {Attempt} failed with status {StatusCode}: {Message}. Retrying in {Delay}ms...", attempts, ex.StatusCode, ex.Message, delay);
-                await Task.Delay(delay, ct);
-                continue;
-            }
-            catch (Exception ex) when (!hasYielded && attempts < _maxAttempts)
-            {
-                var delayIndex = Math.Min(attempts - 1, _retryDelaysMs.Length - 1);
-                var delay = _retryDelaysMs[delayIndex];
-                logger.LogWarning(ex, "[GEMINI] Chat stream attempt {Attempt} failed: {Message}. Retrying in {Delay}ms...", attempts, ex.Message, delay);
-                await Task.Delay(delay, ct);
-                continue;
-            }
-            catch (Exception ex)
-            {
-                caughtException = ex;
-                break;
-            }
+            await using var enumerator = client.Models
+                .GenerateContentStreamAsync(_model, contents, config)
+                .GetAsyncEnumerator(ct);
 
             var retryRequested = false;
 
-            try
+            while (true)
             {
-                while (true)
+                var read = await ReadNextChunkAsync(enumerator, attempt, hasYielded, ct);
+
+                if (read.Outcome is ChunkOutcome.Cancelled or ChunkOutcome.Finished)
                 {
-                    bool hasNext;
-                    try
-                    {
-                        hasNext = await enumerator.MoveNextAsync();
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                yield break;
-            }
-            catch (ClientError ex) when (!hasYielded && attempts < _maxAttempts)
-                    {
-                        if (ex.StatusCode != 429 && ex.StatusCode != 500 && ex.StatusCode != 503 && ex.StatusCode != 504)
-                        {
-                            caughtException = ex;
-                            break;
-                        }
-
-                        var delayIndex = Math.Min(attempts - 1, _retryDelaysMs.Length - 1);
-                        var delay = _retryDelaysMs[delayIndex];
-                        logger.LogWarning("[GEMINI] Chat stream MoveNextAsync attempt {Attempt} failed with status {StatusCode}: {Message}. Retrying in {Delay}ms...", attempts, ex.StatusCode, ex.Message, delay);
-                        await Task.Delay(delay, ct);
-                        retryRequested = true;
-                        break;
-                    }
-                    catch (Exception ex) when (!hasYielded && attempts < _maxAttempts)
-                    {
-                        var delayIndex = Math.Min(attempts - 1, _retryDelaysMs.Length - 1);
-                        var delay = _retryDelaysMs[delayIndex];
-                        logger.LogWarning(ex, "[GEMINI] Chat stream MoveNextAsync attempt {Attempt} failed: {Message}. Retrying in {Delay}ms...", attempts, ex.Message, delay);
-                        await Task.Delay(delay, ct);
-                        retryRequested = true;
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        caughtException = ex;
-                        break;
-                    }
-
-                    if (!hasNext)
-                    {
-                        yield break;
-                    }
-
-                    var responseChunk = enumerator.Current;
-                    if (!string.IsNullOrEmpty(responseChunk.Text))
-                    {
-                        if (!hasYielded)
-                        {
-                            logger.LogInformation(
-                                "[GEMINI] First chunk after {ElapsedMs} ms (attempt {Attempt}).",
-                                callSw.ElapsedMilliseconds, attempts);
-                        }
-
-                        hasYielded = true;
-                        yield return responseChunk.Text;
-                    }
+                    yield break;
                 }
-            }
-            finally
-            {
-                if (enumerator != null)
+
+                if (read.Outcome == ChunkOutcome.Retry)
                 {
-                    await enumerator.DisposeAsync();
+                    retryRequested = true;
+                    break;
                 }
+
+                if (read.Outcome == ChunkOutcome.Failed)
+                {
+                    fatalError = read.Error;
+                    break;
+                }
+
+                if (string.IsNullOrEmpty(read.Text))
+                {
+                    continue;
+                }
+
+                if (!hasYielded)
+                {
+                    logger.LogInformation(
+                        "[GEMINI] First chunk after {ElapsedMs} ms (attempt {Attempt}).",
+                        callSw.ElapsedMilliseconds, attempt);
+                }
+
+                hasYielded = true;
+                yield return read.Text;
             }
 
-            if (retryRequested)
+            if (!retryRequested)
             {
-                continue;
+                break;
             }
 
-            break;
+            await Task.Delay(RetryDelayFor(attempt), ct);
         }
 
-        if (caughtException != null)
+        if (fatalError != null)
         {
-            logger.LogError(caughtException, "[GEMINI] Chat stream encountered unrecoverable error.");
-            var fallback = hasYielded
-                ? "\n\n*Coś poszło nie tak. Spróbuj ponownie później.*"
-                : "*Coś poszło nie tak. Spróbuj ponownie później.*";
-            yield return fallback;
+            logger.LogError(fatalError, "[GEMINI] Chat stream encountered unrecoverable error.");
+            yield return hasYielded ? "\n\n" + ChatFailureNotice : ChatFailureNotice;
         }
+    }
+
+    private async Task<ChunkRead> ReadNextChunkAsync(
+        IAsyncEnumerator<GenerateContentResponse> enumerator,
+        int attempt,
+        bool hasYielded,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await enumerator.MoveNextAsync()
+                ? ChunkRead.Chunk(enumerator.Current.Text)
+                : ChunkRead.Finished;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ChunkRead.Cancelled;
+        }
+        catch (Exception ex) when (IsWorthRetrying(ex, attempt, hasYielded))
+        {
+            logger.LogWarning(
+                ex, "[GEMINI] Chat stream attempt {Attempt} failed: {Message}. Retrying...", attempt, ex.Message);
+
+            return ChunkRead.Retry;
+        }
+        catch (Exception ex)
+        {
+            return ChunkRead.Failed(ex);
+        }
+    }
+
+    private bool IsWorthRetrying(Exception exception, int attempt, bool hasYielded)
+    {
+        if (hasYielded || attempt >= _maxAttempts)
+        {
+            return false;
+        }
+
+        return exception is not ClientError clientError || IsTransient(clientError.StatusCode);
+    }
+
+    private static bool IsTransient(int statusCode) =>
+        statusCode is 429 or 500 or 503 or 504;
+
+    private int RetryDelayFor(int attempt) =>
+        _retryDelaysMs[Math.Min(attempt - 1, _retryDelaysMs.Length - 1)];
+
+    private enum ChunkOutcome
+    {
+        Chunk,
+        Finished,
+        Cancelled,
+        Retry,
+        Failed
+    }
+
+    private readonly record struct ChunkRead(ChunkOutcome Outcome, string? Text, Exception? Error)
+    {
+        public static ChunkRead Finished { get; } = new(ChunkOutcome.Finished, null, null);
+        public static ChunkRead Cancelled { get; } = new(ChunkOutcome.Cancelled, null, null);
+        public static ChunkRead Retry { get; } = new(ChunkOutcome.Retry, null, null);
+
+        public static ChunkRead Chunk(string? text) => new(ChunkOutcome.Chunk, text, null);
+        public static ChunkRead Failed(Exception error) => new(ChunkOutcome.Failed, null, error);
     }
 
     public async Task<string> GenerateChatTitleAsync(string userMessage, string assistantResponse, CancellationToken ct = default)

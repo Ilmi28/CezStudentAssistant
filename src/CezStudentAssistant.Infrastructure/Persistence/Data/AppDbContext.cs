@@ -1,4 +1,4 @@
-using CezStudentAssistant.Domain.Entities;
+﻿using CezStudentAssistant.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CezStudentAssistant.Infrastructure.Persistence.Data;
@@ -49,6 +49,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                   .WithMany(t => t.Messages)
                   .HasForeignKey(m => m.ChatThreadId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Resource>(entity =>
+        {
+            entity.HasIndex(r => new { r.CourseId, r.Name })
+                  .IsUnique()
+                  .HasFilter("\"DeletedAt\" IS NULL");
         });
     }
 

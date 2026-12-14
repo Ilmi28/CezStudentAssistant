@@ -1,4 +1,4 @@
-using CezStudentAssistant.Application.Dtos.Cez;
+﻿using CezStudentAssistant.Application.Dtos.Cez;
 using CezStudentAssistant.Application.Enums;
 using CezStudentAssistant.Application.Exceptions;
 using CezStudentAssistant.Application.Interfaces.External;
@@ -600,8 +600,8 @@ public class CezServiceTests
         _courseRepository.GetSingleAsync(Arg.Any<Expression<Func<Course, bool>>>(), Arg.Any<CancellationToken>())
             .Returns(course);
 
-        _cezResourceRepository.GetSingleAsync(Arg.Any<Expression<Func<Resource, bool>>>(), Arg.Any<CancellationToken>())
-            .Returns((Resource)null!);
+        var noResources = new List<Resource>().BuildMockDbSet();
+        _cezResourceRepository.Find(Arg.Any<Expression<Func<Resource, bool>>>()).Returns(noResources);
 
         var fileStream = new System.IO.MemoryStream(new byte[] { 1, 2, 3 });
         _cezApiClient.DownloadCezFile(Arg.Any<CezFileRequest>())
@@ -654,9 +654,9 @@ public class CezServiceTests
         _courseRepository.GetSingleAsync(Arg.Any<Expression<Func<Course, bool>>>(), Arg.Any<CancellationToken>())
             .Returns(course);
 
-        var existingResource = new Resource { Name = "123_1767272400.pdf", DisplayName = "file.pdf", MimeType = "application/pdf", CezLastModified = timeModified };
-        _cezResourceRepository.GetSingleAsync(Arg.Any<Expression<Func<Resource, bool>>>(), Arg.Any<CancellationToken>())
-            .Returns(existingResource);
+        var existingResource = new Resource { Name = $"123_{((DateTimeOffset)timeCreated).ToUnixTimeSeconds()}_file.pdf", DisplayName = "file.pdf", MimeType = "application/pdf", CezLastModified = timeModified };
+        var storedResources = new List<Resource> { existingResource }.BuildMockDbSet();
+        _cezResourceRepository.Find(Arg.Any<Expression<Func<Resource, bool>>>()).Returns(storedResources);
 
         // Act
         await _sut.SyncCourseContent(request, CancellationToken.None);
@@ -694,9 +694,9 @@ public class CezServiceTests
         _courseRepository.GetSingleAsync(Arg.Any<Expression<Func<Course, bool>>>(), Arg.Any<CancellationToken>())
             .Returns(course);
 
-        var existingResource = new Resource { Name = "123_1767272400.pdf", DisplayName = "file.pdf", MimeType = "application/pdf", CezLastModified = oldTimeModified, CourseId = course.Id };
-        _cezResourceRepository.GetSingleAsync(Arg.Any<Expression<Func<Resource, bool>>>(), Arg.Any<CancellationToken>())
-            .Returns(existingResource);
+        var existingResource = new Resource { Name = $"123_{((DateTimeOffset)timeCreated).ToUnixTimeSeconds()}_file_updated.pdf", DisplayName = "file.pdf", MimeType = "application/pdf", CezLastModified = oldTimeModified, CourseId = course.Id };
+        var storedResources = new List<Resource> { existingResource }.BuildMockDbSet();
+        _cezResourceRepository.Find(Arg.Any<Expression<Func<Resource, bool>>>()).Returns(storedResources);
 
         var fileStream = new System.IO.MemoryStream(new byte[] { 4, 5, 6 });
         _cezApiClient.DownloadCezFile(Arg.Any<CezFileRequest>())
@@ -719,6 +719,90 @@ public class CezServiceTests
             Arg.Any<CancellationToken>());
 
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task SyncCourseContent_ShouldAddResourceOnce_WhenApiReturnsTheSameFileSeveralTimes()
+    {
+        var request = new CezCourseRequest { CourseId = 1, Token = "token" };
+        var timeCreated = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var timeModified = new DateTime(2026, 1, 1, 13, 0, 0, DateTimeKind.Utc);
+
+        CezCourseContent Duplicate() => new CezCourseContent
+        {
+            FileName = "lecture.pdf",
+            Type = CezResourceType.File,
+            MimeType = "application/pdf",
+            FileUrl = "url",
+            ModuleId = 123,
+            TimeCreated = timeCreated,
+            TimeModified = timeModified
+        };
+
+        _cezApiClient.GetCourseContent(request)
+            .Returns(new CezCourseContentResponse
+            {
+                Success = true,
+                Data = new List<CezCourseContent> { Duplicate(), Duplicate(), Duplicate() }
+            });
+
+        var course = new Course { Id = Guid.NewGuid(), Name = "Course", CezExternalId = 1 };
+        _courseRepository.GetSingleAsync(Arg.Any<Expression<Func<Course, bool>>>(), Arg.Any<CancellationToken>())
+            .Returns(course);
+
+        var noResources = new List<Resource>().BuildMockDbSet();
+        _cezResourceRepository.Find(Arg.Any<Expression<Func<Resource, bool>>>()).Returns(noResources);
+
+        _cezApiClient.DownloadCezFile(Arg.Any<CezFileRequest>())
+            .Returns(_ => new System.IO.MemoryStream(new byte[] { 1, 2, 3 }));
+
+        await _sut.SyncCourseContent(request, CancellationToken.None);
+
+        await _cezResourceRepository.Received(1).AddAsync(Arg.Any<Resource>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task SyncCourseContent_ShouldAddBothResources_WhenOneModuleHoldsTwoFilesWithSameTimestamp()
+    {
+        var request = new CezCourseRequest { CourseId = 1, Token = "token" };
+        var timeCreated = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var timeModified = new DateTime(2026, 1, 1, 13, 0, 0, DateTimeKind.Utc);
+
+        CezCourseContent Content(string fileName) => new CezCourseContent
+        {
+            FileName = fileName,
+            Type = CezResourceType.File,
+            MimeType = "application/pdf",
+            FileUrl = "url",
+            ModuleId = 123,
+            TimeCreated = timeCreated,
+            TimeModified = timeModified
+        };
+
+        _cezApiClient.GetCourseContent(request)
+            .Returns(new CezCourseContentResponse
+            {
+                Success = true,
+                Data = new List<CezCourseContent> { Content("lecture_01.pdf"), Content("lecture_02.pdf") }
+            });
+
+        var course = new Course { Id = Guid.NewGuid(), Name = "Course", CezExternalId = 1 };
+        _courseRepository.GetSingleAsync(Arg.Any<Expression<Func<Course, bool>>>(), Arg.Any<CancellationToken>())
+            .Returns(course);
+
+        var noResources = new List<Resource>().BuildMockDbSet();
+        _cezResourceRepository.Find(Arg.Any<Expression<Func<Resource, bool>>>()).Returns(noResources);
+
+        _cezApiClient.DownloadCezFile(Arg.Any<CezFileRequest>())
+            .Returns(_ => new System.IO.MemoryStream(new byte[] { 1, 2, 3 }));
+
+        await _sut.SyncCourseContent(request, CancellationToken.None);
+
+        await _cezResourceRepository.Received(2).AddAsync(Arg.Any<Resource>(), Arg.Any<CancellationToken>());
+        await _cezResourceRepository.Received(1).AddAsync(
+            Arg.Is<Resource>(r => r.DisplayName == "lecture_01.pdf"), Arg.Any<CancellationToken>());
+        await _cezResourceRepository.Received(1).AddAsync(
+            Arg.Is<Resource>(r => r.DisplayName == "lecture_02.pdf"), Arg.Any<CancellationToken>());
     }
 
     [Test]

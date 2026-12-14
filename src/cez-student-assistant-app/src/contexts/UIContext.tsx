@@ -37,8 +37,6 @@ export interface UIContextType {
 export const UIContext = createContext<UIContextType | null>(null);
 
 export function UIProvider({ children }: { children: ReactNode }) {
-  // Both start from the cached values, so the user's theme is in place on the first render
-  // instead of only after the preferences page has loaded the configuration from the API.
   const [currentTheme, setCurrentThemeState] = useState<UserTheme>(getInitialTheme);
   const [darkMode, setDarkMode] = useState<boolean>(getInitialDarkMode);
 

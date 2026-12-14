@@ -4,7 +4,7 @@ import Modal from "../ui/Modal";
 import { PrimaryButton, SecondaryButton } from "../ui/Button";
 import DifficultyControlsGroup from "../ui/DifficultyControlsGroup";
 import type { FlashcardDto } from "../../types/flashcardTypes";
-import { QuestionDifficulty } from "../../enums/quizEnums";
+import { countByDifficulty } from "../../utils/difficulty";
 
 interface StartFlashcardStudyModalProps {
   isOpen: boolean;
@@ -21,14 +21,11 @@ export function StartFlashcardStudyModal({
 }: StartFlashcardStudyModalProps) {
   const { t } = useTranslation();
 
-  const isEasy = (diff?: QuestionDifficulty | string | number) =>
-    diff === QuestionDifficulty.Easy || diff === 1 || diff === "Easy" || diff === "1";
-  const isHard = (diff?: QuestionDifficulty | string | number) =>
-    diff === QuestionDifficulty.Hard || diff === 3 || diff === "Hard" || diff === "3";
-
-  const easyInDeck = cards.filter((c) => isEasy(c.difficulty)).length;
-  const hardInDeck = cards.filter((c) => isHard(c.difficulty)).length;
-  const mediumInDeck = cards.filter((c) => !isEasy(c.difficulty) && !isHard(c.difficulty)).length;
+  const {
+    easy: easyInDeck,
+    medium: mediumInDeck,
+    hard: hardInDeck,
+  } = countByDifficulty(cards, (card) => card.difficulty);
 
   const [easyCount, setEasyCount] = useState(easyInDeck);
   const [mediumCount, setMediumCount] = useState(mediumInDeck);

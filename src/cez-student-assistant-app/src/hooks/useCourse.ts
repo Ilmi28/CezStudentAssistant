@@ -38,8 +38,6 @@ export function useCourse() {
     try {
       await cezService.syncCourses();
       await refreshCourses();
-      // The POST only enqueues the job: the banner stays in the syncing state
-      // until the status endpoint reports that every course has been processed.
       await refreshCezStatus();
     } catch (err: any) {
       setSyncing(false);

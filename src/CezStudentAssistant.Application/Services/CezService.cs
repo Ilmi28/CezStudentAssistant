@@ -1,4 +1,4 @@
-using CezStudentAssistant.Application.Helpers;
+﻿using CezStudentAssistant.Application.Helpers;
 using CezStudentAssistant.Application.Consts;
 using CezStudentAssistant.Application.Dtos.Cez;
 using CezStudentAssistant.Application.Exceptions;
@@ -13,6 +13,7 @@ using HeyRed.Mime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using System.Text.RegularExpressions;
 
 namespace CezStudentAssistant.Application.Services;
 
@@ -26,8 +27,13 @@ public class CezService(
     IConfiguration configuration,
     ILogger<CezService> logger) : ICezService
 {
+    private const int MaxResourceNameFragmentLength = 60;
+
+    private static readonly Regex ResourceNameForbiddenChars = new("[^a-zA-Z0-9_-]+", RegexOptions.Compiled);
+
     private readonly string _containerName = configuration["BlobContainerSettings:CourseFilesContainer"]
         ?? throw new InvalidOperationException(CourseMessageConsts.CourseFilesContainerConfigMissing);
+
     public async Task<Guid> LoginWithCezAsync(string userName, string password, CancellationToken ct = default)
     {
         var loginResponse = await cezApiClient.LoginToCez(new CezLoginRequest
@@ -338,8 +344,6 @@ public class CezService(
                 JobId = contentJob.Id
             };
 
-            // The job row is already persisted as Enqueued, and the worker owns its status from here on:
-            // writing back to it after scheduling could overwrite a status the job has just set itself.
             jobScheduler.Enqueue<ICezService>(job => job.SyncCourseContent(request, ct));
 
             enqueuedCount++;
@@ -406,57 +410,93 @@ public class CezService(
                     ?? throw new NotFoundException(CezMessagesConsts.CezCourseNotFound);
 
         var resourceRepo = unitOfWork.Repository<ICezResourceRepository>();
-        var fileContents = courseContentResponse.Data.Where(x => x.Type == Enums.CezResourceType.File);
-        foreach (var content in fileContents)
+
+        var fileContents = courseContentResponse.Data
+            .Where(x => x.Type == Enums.CezResourceType.File)
+            .Select(content => new { Content = content, ResourceName = BuildResourceName(content) })
+            .GroupBy(x => x.ResourceName)
+            .Select(group => group.First())
+            .ToList();
+
+        var resourcesByName = (await resourceRepo
+                .Find(r => r.CourseId == course.Id)
+                .ToListAsync(cancellationToken))
+            .GroupBy(r => r.Name)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        foreach (var item in fileContents)
         {
-            var contentName = $"{content.ModuleId}_{((DateTimeOffset)content.TimeCreated).ToUnixTimeSeconds()}.{MimeTypesMap.GetExtension(content.MimeType)}";
-            var existingResource = await resourceRepo.GetSingleAsync(r => r.Name == contentName, cancellationToken);
-            if (existingResource == null || existingResource.CezLastModified != content.TimeModified)
+            var content = item.Content;
+            var contentName = item.ResourceName;
+
+            resourcesByName.TryGetValue(contentName, out var existingResource);
+
+            if (existingResource != null && existingResource.CezLastModified == content.TimeModified)
+                continue;
+
+            var fileContent = await cezApiClient.DownloadCezFile(new CezFileRequest
             {
-                var fileContent = await cezApiClient.DownloadCezFile(new CezFileRequest
-                {
-                    Token = courseRequest.Token,
-                    FileUrl = content.FileUrl
-                });
+                Token = courseRequest.Token,
+                FileUrl = content.FileUrl
+            });
 
-                using var memoryStream = new MemoryStream();
-                if (fileContent.CanSeek) fileContent.Position = 0;
-                await fileContent.CopyToAsync(memoryStream, cancellationToken);
-                memoryStream.Position = 0;
+            using var memoryStream = new MemoryStream();
+            if (fileContent.CanSeek) fileContent.Position = 0;
+            await fileContent.CopyToAsync(memoryStream, cancellationToken);
+            memoryStream.Position = 0;
 
-                await fileService.UploadAsync(memoryStream, $"{course.Id}/{contentName}", _containerName, content.MimeType, cancellationToken);
+            await fileService.UploadAsync(memoryStream, $"{course.Id}/{contentName}", _containerName, content.MimeType, cancellationToken);
 
-                memoryStream.Position = 0;
-                var estimatedTokens = await aiClient.EstimateTokenUsageAsync(new CezStudentAssistant.Application.Requests.AI.AIQuizRequest
-                {
-                    QuestionCount = 0,
-                    Files = [new CezStudentAssistant.Application.Requests.AI.AIFile { Stream = memoryStream, MimeType = content.MimeType }]
-                });
+            memoryStream.Position = 0;
+            var estimatedTokens = await aiClient.EstimateTokenUsageAsync(new CezStudentAssistant.Application.Requests.AI.AIQuizRequest
+            {
+                QuestionCount = 0,
+                Files = [new CezStudentAssistant.Application.Requests.AI.AIFile { Stream = memoryStream, MimeType = content.MimeType }]
+            });
 
-                if (existingResource != null)
+            if (existingResource != null)
+            {
+                existingResource.DisplayName = content.FileName;
+                existingResource.CezLastModified = content.TimeModified;
+                existingResource.MimeType = content.MimeType;
+                existingResource.EstimatedTokens = estimatedTokens;
+            }
+            else
+            {
+                var newResource = new Resource
                 {
-                    existingResource.DisplayName = content.FileName;
-                    existingResource.CezLastModified = content.TimeModified;
-                    existingResource.MimeType = content.MimeType;
-                    existingResource.EstimatedTokens = estimatedTokens;
-                }
-                else
-                {
-                    var newResource = new Resource
-                    {
-                        Name = contentName,
-                        DisplayName = content.FileName,
-                        CezLastModified = content.TimeModified,
-                        MimeType = content.MimeType,
-                        EstimatedTokens = estimatedTokens,
-                        CourseId = course.Id
-                    };
-                    await resourceRepo.AddAsync(newResource, cancellationToken);
-                }
+                    Name = contentName,
+                    DisplayName = content.FileName,
+                    CezLastModified = content.TimeModified,
+                    MimeType = content.MimeType,
+                    EstimatedTokens = estimatedTokens,
+                    CourseId = course.Id
+                };
+
+                await resourceRepo.AddAsync(newResource, cancellationToken);
+                resourcesByName[contentName] = newResource;
             }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    private static string BuildResourceName(Dtos.Cez.CezCourseContent content)
+    {
+        var createdAt = ((DateTimeOffset)content.TimeCreated).ToUnixTimeSeconds();
+        var extension = MimeTypesMap.GetExtension(content.MimeType);
+
+        var baseName = ResourceNameForbiddenChars
+            .Replace(Path.GetFileNameWithoutExtension(content.FileName), "_")
+            .Trim('_');
+
+        if (baseName.Length > MaxResourceNameFragmentLength)
+            baseName = baseName[..MaxResourceNameFragmentLength];
+
+        if (baseName.Length == 0)
+            baseName = "file";
+
+        return $"{content.ModuleId}_{createdAt}_{baseName}.{extension}";
     }
     private async Task<Guid> SyncCezUser(CezUserInfo cezUserInfo, CancellationToken ct = default)
     {

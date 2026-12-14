@@ -20,6 +20,7 @@ export { Toggle } from './ui/Toggle';
 export type { ToggleProps } from './ui/Toggle';
 export { default as Pagination } from './ui/Pagination';
 export type { PaginationProps } from './ui/Pagination';
+export { default as AccordionSection } from './ui/AccordionSection';
 export { default as EmptyState } from './ui/EmptyState';
 export type { EmptyStateProps } from './ui/EmptyState';
 export { default as MarkdownRenderer } from './ui/MarkdownRenderer';

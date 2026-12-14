@@ -14,6 +14,21 @@ namespace CezStudentAssistant.Application.Services;
 
 public class JobService(IUnitOfWork unitOfWork, IJobNotificationService notificationService) : IJobService, IScopedService
 {
+    private const int StaleJobThresholdMinutes = 30;
+
+    public async Task<bool> HasActiveJobAsync(Guid userId, JobType type, CancellationToken ct = default)
+    {
+        var cutoff = DateTime.UtcNow.AddMinutes(-StaleJobThresholdMinutes);
+        var repo = unitOfWork.Repository<IJobRepository>();
+
+        return await repo.ExistsAsync(
+            j => j.UserId == userId
+                && j.Type == type
+                && (j.Status == JobStatus.Enqueued || j.Status == JobStatus.Processing)
+                && j.CreatedAt > cutoff,
+            ct);
+    }
+
     public async Task<Job?> GetLatestJobAsync(Guid userId, JobType type, CancellationToken ct = default)
     {
         var repo = unitOfWork.Repository<IJobRepository>();

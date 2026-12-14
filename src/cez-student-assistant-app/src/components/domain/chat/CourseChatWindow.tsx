@@ -29,7 +29,6 @@ interface ChatInputFormProps {
   onOpenModal: () => void;
 }
 
-// The input grows with the text instead of scrolling as a single line.
 const MAX_INPUT_HEIGHT = 160;
 
 const ChatInputForm = React.memo(function ChatInputForm({
@@ -46,7 +45,6 @@ const ChatInputForm = React.memo(function ChatInputForm({
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    // Collapse first, otherwise scrollHeight only ever grows.
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`;
   }, [inputText]);
@@ -63,8 +61,6 @@ const ChatInputForm = React.memo(function ChatInputForm({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Enter sends, Shift+Enter breaks the line. isComposing keeps IME input from
-    // being sent when Enter only confirms the suggested word.
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();

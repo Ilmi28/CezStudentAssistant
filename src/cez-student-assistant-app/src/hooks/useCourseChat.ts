@@ -1,7 +1,11 @@
-import { useState, useCallback, useEffect } from "react";
+﻿import { useState, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { chatService, courseService } from "../services";
 import type { ChatThreadDto, ChatMessageDto, PagedQueryParams, PagedResultDto } from "../types";
+
+const pendingKey = (threadId: string) => `cez-chat-pending-${threadId}`;
+const PENDING_TIMEOUT_MS = 10 * 60 * 1000;
+const PENDING_POLL_INTERVAL_MS = 4000;
 
 export function useCourseChat(courseId?: string) {
   const { t } = useTranslation();
@@ -11,6 +15,7 @@ export function useCourseChat(courseId?: string) {
   const [loadingThreads, setLoadingThreads] = useState<boolean>(false);
   const [loadingMessages, setLoadingMessages] = useState<boolean>(false);
   const [streaming, setStreaming] = useState<boolean>(false);
+  const [pendingResponse, setPendingResponse] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalCount, setTotalCount] = useState<number>(0);
@@ -41,18 +46,20 @@ export function useCourseChat(courseId?: string) {
     [courseId, activeThreadId, t]
   );
 
-  const fetchMessages = useCallback(async (threadId: string) => {
+  const fetchMessages = useCallback(async (threadId: string, silent = false) => {
     if (!threadId) return;
-    setLoadingMessages(true);
-    setError(null);
+    if (!silent) {
+      setLoadingMessages(true);
+      setError(null);
+    }
     try {
       const data = await chatService.getChatThreadMessages(threadId);
       setMessages(data);
     } catch (err: unknown) {
       console.warn("[useCourseChat] Failed to fetch messages:", err);
-      setError(t("chat.fetchMessagesError"));
+      if (!silent) setError(t("chat.fetchMessagesError"));
     } finally {
-      setLoadingMessages(false);
+      if (!silent) setLoadingMessages(false);
     }
   }, [t]);
 
@@ -67,6 +74,48 @@ export function useCourseChat(courseId?: string) {
       setMessages([]);
     }
   }, [activeThreadId]);
+
+  useEffect(() => {
+    if (!activeThreadId) {
+      setPendingResponse(false);
+      return;
+    }
+
+    const raw = sessionStorage.getItem(pendingKey(activeThreadId));
+    const startedAt = raw ? Number(raw) : 0;
+    const isFresh = startedAt > 0 && Date.now() - startedAt < PENDING_TIMEOUT_MS;
+
+    if (raw && !isFresh) sessionStorage.removeItem(pendingKey(activeThreadId));
+    setPendingResponse(isFresh);
+  }, [activeThreadId]);
+
+  useEffect(() => {
+    if (!pendingResponse || streaming || !activeThreadId) return;
+
+    const interval = setInterval(async () => {
+      await fetchMessages(activeThreadId, true);
+
+      const raw = sessionStorage.getItem(pendingKey(activeThreadId));
+      const startedAt = raw ? Number(raw) : 0;
+
+      if (!startedAt || Date.now() - startedAt > PENDING_TIMEOUT_MS) {
+        sessionStorage.removeItem(pendingKey(activeThreadId));
+        setPendingResponse(false);
+      }
+    }, PENDING_POLL_INTERVAL_MS);
+
+    return () => clearInterval(interval);
+  }, [pendingResponse, streaming, activeThreadId, fetchMessages]);
+
+  useEffect(() => {
+    if (!pendingResponse || streaming || !activeThreadId) return;
+
+    const last = messages[messages.length - 1];
+    if (last && String(last.role).toLowerCase() === "assistant" && last.content) {
+      sessionStorage.removeItem(pendingKey(activeThreadId));
+      setPendingResponse(false);
+    }
+  }, [messages, pendingResponse, streaming, activeThreadId]);
 
   const selectThread = useCallback((threadId: string) => {
     setActiveThreadId(threadId);
@@ -171,6 +220,7 @@ export function useCourseChat(courseId?: string) {
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
       setStreaming(true);
       setError(null);
+      sessionStorage.setItem(pendingKey(activeThreadId), String(Date.now()));
 
       try {
         await chatService.streamChatMessage(
@@ -198,20 +248,42 @@ export function useCourseChat(courseId?: string) {
           )
         );
       } finally {
+        sessionStorage.removeItem(pendingKey(activeThreadId));
+        setPendingResponse(false);
         setStreaming(false);
       }
     },
     [activeThreadId, streaming, fetchThreads, t]
   );
 
+  const visibleMessages = useMemo(() => {
+    if (!pendingResponse || streaming || !activeThreadId) return messages;
+
+    const last = messages[messages.length - 1];
+    const alreadyWaiting = last && String(last.role).toLowerCase() === "assistant" && !last.content;
+    if (alreadyWaiting) return messages;
+
+    const placeholder: ChatMessageDto = {
+      id: `pending-${activeThreadId}`,
+      chatThreadId: activeThreadId,
+      role: "assistant",
+      content: "",
+      tokenCount: 0,
+      createdAt: "",
+    };
+
+    return [...messages, placeholder];
+  }, [messages, pendingResponse, streaming, activeThreadId]);
+
   return {
     threads,
     activeThreadId,
     activeThread,
-    messages,
+    messages: visibleMessages,
     loadingThreads,
     loadingMessages,
     streaming,
+    pendingResponse,
     error,
     totalPages,
     totalCount,

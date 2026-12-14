@@ -1,5 +1,8 @@
 import { memo, useState, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vscDarkPlus, vs } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useUI } from "../../hooks";
@@ -34,6 +37,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   return (
     <div className={`markdown-content text-[13px] sm:text-sm leading-relaxed ${className}`}>
       <ReactMarkdown
+        remarkPlugins={[remarkMath]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
         components={{
           h1: ({ children }) => (
             <h1 className="text-sm sm:text-base font-bold my-2 text-foreground">{children}</h1>
@@ -44,8 +49,6 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           h3: ({ children }) => (
             <h3 className="text-xs font-bold my-1 text-foreground">{children}</h3>
           ),
-          // Markdown folds single newlines away; user messages are plain text typed
-          // into the chat box, so their line breaks are kept as written.
           p: ({ children }) => (
             <p className={`mb-1.5 last:mb-0 ${isUser ? "whitespace-pre-wrap" : ""}`}>{children}</p>
           ),
