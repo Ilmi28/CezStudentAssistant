@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace CezStudentAssistant.API;
@@ -208,6 +209,24 @@ public class Program
                 Authorization = [new AllowAllDashboardAuthorizationFilter()]
             });
         }
+        else
+        {
+            // Outside development the dashboard sits behind the reverse proxy, so it is mounted
+            // only when a password is configured, and then read-only: it is there to look at what
+            // the jobs did, not to requeue or delete them from a browser.
+            var dashboardPassword = app.Configuration["Hangfire:DashboardPassword"];
+
+            if (!string.IsNullOrWhiteSpace(dashboardPassword))
+            {
+                var dashboardUser = app.Configuration["Hangfire:DashboardUser"] ?? "admin";
+
+                app.UseHangfireDashboard("/hangfire", new DashboardOptions
+                {
+                    Authorization = [new BasicAuthDashboardAuthorizationFilter(dashboardUser, dashboardPassword)],
+                    IsReadOnlyFunc = _ => true
+                });
+            }
+        }
 
         app.UseHttpsRedirection();
 
@@ -221,4 +240,43 @@ public class Program
 sealed class AllowAllDashboardAuthorizationFilter : IDashboardAuthorizationFilter
 {
     public bool Authorize(DashboardContext context) => true;
+}
+
+sealed class BasicAuthDashboardAuthorizationFilter(string user, string password) : IDashboardAuthorizationFilter
+{
+    public bool Authorize(DashboardContext context)
+    {
+        var httpContext = context.GetHttpContext();
+        var header = httpContext.Request.Headers.Authorization.ToString();
+
+        if (header.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(header["Basic ".Length..].Trim()));
+                var separator = decoded.IndexOf(':');
+
+                if (separator > 0
+                    && AreEqual(decoded[..separator], user)
+                    && AreEqual(decoded[(separator + 1)..], password))
+                {
+                    return true;
+                }
+            }
+            catch (FormatException)
+            {
+                // Not valid base64; fall through to the challenge below.
+            }
+        }
+
+        httpContext.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        httpContext.Response.Headers.WWWAuthenticate = "Basic realm=\"Hangfire\"";
+        return false;
+    }
+
+    // Compared in fixed time so that a wrong password cannot be narrowed down by timing.
+    private static bool AreEqual(string left, string right) =>
+        CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(left),
+            Encoding.UTF8.GetBytes(right));
 }

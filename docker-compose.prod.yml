@@ -38,6 +38,8 @@ services:
       JwtSettings__Secret: ${JWT_SECRET}
       Gemini__ApiKey: ${GEMINI_API_KEY}
       Gemini__DefaultModel: ${GEMINI_MODEL:-gemini-3.8-flash}
+      Hangfire__DashboardUser: ${HANGFIRE_DASHBOARD_USER:-admin}
+      Hangfire__DashboardPassword: ${HANGFIRE_DASHBOARD_PASSWORD:-}
       Cez__ApiBaseUrl: ${CEZ_API_BASE_URL:-https://cez.wi.pb.edu.pl/}
       HTTPS_PROXY: socks5://172.17.0.1:1080
       NO_PROXY: db,azurite,localhost,127.0.0.1

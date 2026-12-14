@@ -9,6 +9,7 @@ using CezStudentAssistant.Domain.Enums;
 using CezStudentAssistant.Domain.Interfaces.Repositories;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using MockQueryable.NSubstitute;
 using NSubstitute;
 using NUnit.Framework;
@@ -49,7 +50,8 @@ public class SendChatMessageStreamCommandHandlerTests
             _unitOfWork,
             _aiClient,
             _resourceContentCacheService,
-            _configuration);
+            _configuration,
+            Substitute.For<ILogger<SendChatMessageStreamCommandHandler>>());
     }
 
     [TearDown]

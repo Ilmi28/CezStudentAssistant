@@ -10,6 +10,8 @@ using CezStudentAssistant.Domain.Enums;
 using CezStudentAssistant.Domain.Interfaces.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -26,12 +28,14 @@ public class SendChatMessageStreamCommandHandler(
     IUnitOfWork unitOfWork,
     IAIClient aiClient,
     IResourceContentCacheService resourceContentCacheService,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    ILogger<SendChatMessageStreamCommandHandler> logger)
 {
     public async IAsyncEnumerable<string> ExecuteStreamAsync(
         SendChatMessageStreamCommand command,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
+        var totalSw = Stopwatch.StartNew();
         var threadRepo = unitOfWork.Repository<IChatThreadRepository>();
         var thread = await threadRepo.Find(t => t.Id == command.ChatThreadId)
             .Include(t => t.Course)
@@ -51,12 +55,24 @@ public class SendChatMessageStreamCommandHandler(
 
         var isFirstMessage = history.Count == 0;
 
+        logger.LogInformation(
+            "[CHAT] Thread {ThreadId}: {HistoryCount} earlier messages, {AttachmentCount} attached resources (loaded in {ElapsedMs} ms).",
+            command.ChatThreadId, history.Count, thread.AttachedResources.Count, totalSw.ElapsedMilliseconds);
+
+        // This is a round trip to the model before anything else happens, so it is worth seeing
+        // on its own: it delays the answer without contributing to it.
+        var estimateSw = Stopwatch.StartNew();
+        var userTokenCount = await aiClient.EstimateTextTokenUsageAsync(command.UserMessage);
+        logger.LogInformation(
+            "[CHAT] Counting the user message tokens took {ElapsedMs} ms ({TokenCount} tokens).",
+            estimateSw.ElapsedMilliseconds, userTokenCount);
+
         var userMsg = new ChatMessage
         {
             ChatThreadId = command.ChatThreadId,
             Role = ChatMessageRole.User,
             Content = command.UserMessage.Trim(),
-            TokenCount = await aiClient.EstimateTextTokenUsageAsync(command.UserMessage)
+            TokenCount = userTokenCount
         };
         await messageRepo.AddAsync(userMsg, ct);
         await unitOfWork.SaveChangesAsync(ct);
@@ -68,26 +84,76 @@ public class SendChatMessageStreamCommandHandler(
             var containerName = configuration["BlobContainerSettings:CourseFilesContainer"]
                 ?? throw new InvalidOperationException(ChatConsts.CourseFilesContainerMissing);
 
+            // Everything in here is a cache miss away from downloading every attached file and
+            // parsing it again, which is why it gets its own timing.
+            var filesSw = Stopwatch.StartNew();
             var processedList = await resourceContentCacheService.GetOrProcessResourcesContentAsync(thread.AttachedResources, containerName, ct);
+
+            var textChars = 0L;
+            var binaryBytes = 0L;
+
             foreach (var processed in processedList)
             {
+                textChars += processed.Text?.Length ?? 0;
+                binaryBytes += processed.Bytes?.Length ?? 0;
+
                 aiFiles.Add(new AIFile
                 {
                     MimeType = processed.MimeType,
                     ProcessedContent = processed
                 });
             }
+
+            logger.LogInformation(
+                "[CHAT] Prepared {ProcessedCount} of {AttachedCount} attached resources in {ElapsedMs} ms: {TextChars} chars of text, {BinaryBytes} bytes sent as binary.",
+                processedList.Count, thread.AttachedResources.Count, filesSw.ElapsedMilliseconds, textChars, binaryBytes);
+
+            if (processedList.Count < thread.AttachedResources.Count)
+            {
+                logger.LogWarning(
+                    "[CHAT] {MissingCount} attached resources produced no content and were left out of the prompt.",
+                    thread.AttachedResources.Count - processedList.Count);
+            }
         }
 
         var fullResponseBuilder = new StringBuilder();
+        var streamSw = Stopwatch.StartNew();
+        var firstChunkMs = -1L;
+        var chunkCount = 0;
+
+        logger.LogInformation(
+            "[CHAT] Asking the model, {ElapsedMs} ms into the request.", totalSw.ElapsedMilliseconds);
 
         await foreach (var chunk in aiClient.StreamChatResponseAsync(history, command.UserMessage, aiFiles, thread.Course?.Name, ct))
             {
+                if (firstChunkMs < 0)
+                {
+                    firstChunkMs = streamSw.ElapsedMilliseconds;
+                    logger.LogInformation(
+                        "[CHAT] First chunk from the model after {ElapsedMs} ms ({TotalMs} ms into the request).",
+                        firstChunkMs, totalSw.ElapsedMilliseconds);
+                }
+
+                chunkCount++;
                 fullResponseBuilder.Append(chunk);
                 yield return chunk;
             }
 
             var fullResponseText = fullResponseBuilder.ToString();
+
+            if (chunkCount == 0)
+            {
+                logger.LogWarning(
+                    "[CHAT] The model returned nothing at all after {ElapsedMs} ms; no answer will be saved.",
+                    streamSw.ElapsedMilliseconds);
+            }
+            else
+            {
+                logger.LogInformation(
+                    "[CHAT] Stream done: {ChunkCount} chunks, {CharCount} chars, first chunk after {FirstChunkMs} ms, streaming took {ElapsedMs} ms.",
+                    chunkCount, fullResponseText.Length, firstChunkMs, streamSw.ElapsedMilliseconds);
+            }
+
             if (!string.IsNullOrWhiteSpace(fullResponseText))
             {
                 var assistantTokenCount = await aiClient.EstimateTextTokenUsageAsync(fullResponseText);
@@ -127,13 +193,18 @@ public class SendChatMessageStreamCommandHandler(
 
                 if (isFirstMessage)
                 {
+                    // A second full call to the model, which the user waits through even though
+                    // the title is of no use to them at this moment.
+                    var titleSw = Stopwatch.StartNew();
                     try
                     {
                         var aiTitle = await aiClient.GenerateChatTitleAsync(command.UserMessage, fullResponseText, ct);
+                        logger.LogInformation("[CHAT] Generating the thread title took {ElapsedMs} ms.", titleSw.ElapsedMilliseconds);
                         thread.Title = !string.IsNullOrWhiteSpace(aiTitle) ? aiTitle : GetFallbackTitle(command.UserMessage);
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
+                        logger.LogWarning(ex, "[CHAT] Generating the thread title failed after {ElapsedMs} ms; using the fallback.", titleSw.ElapsedMilliseconds);
                         thread.Title = GetFallbackTitle(command.UserMessage);
                     }
                 }
@@ -142,6 +213,8 @@ public class SendChatMessageStreamCommandHandler(
                 await threadRepo.UpdateAsync(thread, ct);
                 await unitOfWork.SaveChangesAsync(ct);
             }
+
+            logger.LogInformation("[CHAT] Request finished after {ElapsedMs} ms in total.", totalSw.ElapsedMilliseconds);
         }
 
     private static string GetFallbackTitle(string prompt)

@@ -9,6 +9,7 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 using CezStudentAssistant.Application.Responses.AI.Flashcard;
@@ -205,6 +206,21 @@ public class GeminiAIClient(
             }
         };
 
+        var promptChars = 0;
+        foreach (var content in contents)
+        {
+            if (content.Parts == null) continue;
+            foreach (var part in content.Parts)
+            {
+                promptChars += part.Text?.Length ?? 0;
+            }
+        }
+
+        logger.LogInformation(
+            "[GEMINI] Starting chat stream with model {Model}: {MessageCount} messages, {PartCount} parts in the new one, ~{PromptChars} chars of prompt.",
+            _model, contents.Count, userParts.Count, promptChars);
+
+        var callSw = Stopwatch.StartNew();
         var attempts = 0;
         var hasYielded = false;
         Exception? caughtException = null;
@@ -304,6 +320,13 @@ public class GeminiAIClient(
                     var responseChunk = enumerator.Current;
                     if (!string.IsNullOrEmpty(responseChunk.Text))
                     {
+                        if (!hasYielded)
+                        {
+                            logger.LogInformation(
+                                "[GEMINI] First chunk after {ElapsedMs} ms (attempt {Attempt}).",
+                                callSw.ElapsedMilliseconds, attempts);
+                        }
+
                         hasYielded = true;
                         yield return responseChunk.Text;
                     }
