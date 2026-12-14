@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Paperclip, Send, Loader2 } from "lucide-react";
 import Card from "../../ui/Card";
-import { Input } from "../../ui/Input";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { Alert } from "../../ui/Alert";
 import { ChatMessageBubble } from "./ChatMessageBubble";
@@ -30,6 +29,9 @@ interface ChatInputFormProps {
   onOpenModal: () => void;
 }
 
+// The input grows with the text instead of scrolling as a single line.
+const MAX_INPUT_HEIGHT = 160;
+
 const ChatInputForm = React.memo(function ChatInputForm({
   streaming,
   hasResources,
@@ -39,17 +41,39 @@ const ChatInputForm = React.memo(function ChatInputForm({
 }: ChatInputFormProps) {
   const { t } = useTranslation();
   const [inputText, setInputText] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    // Collapse first, otherwise scrollHeight only ever grows.
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`;
+  }, [inputText]);
+
+  const submit = () => {
     if (!inputText.trim() || streaming) return;
     onSendMessage(inputText);
     setInputText("");
   };
 
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    submit();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Enter sends, Shift+Enter breaks the line. isComposing keeps IME input from
+    // being sent when Enter only confirms the suggested word.
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
   return (
     <div className="shrink-0 bg-card border-t border-border p-3 md:p-4">
-      <form onSubmit={handleSend} className="flex items-center gap-2.5">
+      <form onSubmit={handleSend} className="flex items-end gap-2.5">
         {hasResources && (
           <SecondaryButton
             type="button"
@@ -60,16 +84,23 @@ const ChatInputForm = React.memo(function ChatInputForm({
             className="w-10 h-10 p-0 flex items-center justify-center shrink-0"
           />
         )}
-        <div className="flex-1 relative flex items-center">
-          <Input
-            type="text"
+        <div className="flex-1 relative flex items-end">
+          <textarea
+            ref={textareaRef}
+            rows={1}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={handleKeyDown}
             disabled={streaming}
-            className="w-full text-sm py-2.5 pr-10"
+            placeholder={t("chat.inputPlaceholder", "Napisz wiadomość...")}
+            className="w-full resize-none overflow-y-auto px-4 py-2.5 pr-10 text-sm font-sans
+              border border-border rounded-xl bg-card text-foreground
+              transition-colors hover:border-border/80
+              focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary
+              disabled:opacity-75"
           />
           {usage && (
-            <div className="absolute right-2 flex items-center pointer-events-auto z-10">
+            <div className="absolute right-2 bottom-2.5 flex items-center pointer-events-auto z-10">
               <TokenUsagePopover usage={usage} />
             </div>
           )}

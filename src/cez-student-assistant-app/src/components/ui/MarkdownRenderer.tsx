@@ -44,7 +44,11 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           h3: ({ children }) => (
             <h3 className="text-xs font-bold my-1 text-foreground">{children}</h3>
           ),
-          p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>,
+          // Markdown folds single newlines away; user messages are plain text typed
+          // into the chat box, so their line breaks are kept as written.
+          p: ({ children }) => (
+            <p className={`mb-1.5 last:mb-0 ${isUser ? "whitespace-pre-wrap" : ""}`}>{children}</p>
+          ),
           strong: ({ children }) => (
             <strong
               className={
