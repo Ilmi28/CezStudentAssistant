@@ -319,7 +319,7 @@ public class CezEndpointsTests
 
             // Created timestamp determines the content name: e.g. 1767272400
             var timeCreated = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-            var contentName = $"888_{((DateTimeOffset)timeCreated).ToUnixTimeSeconds()}.pdf";
+            var contentName = $"888_{((DateTimeOffset)timeCreated).ToUnixTimeSeconds()}_syllabus_v2.pdf";
             var oldResource = new Resource
             {
                 CourseId = course.Id,
